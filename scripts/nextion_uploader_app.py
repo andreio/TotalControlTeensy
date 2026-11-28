@@ -205,9 +205,15 @@ class App:
         return nu.Port(path)
 
     def show_display(self, baud, info):
-        self.emit("display", f"Display: {info.get('model')}   firmware {info.get('firmware')}   "
-                             f"serial {info.get('serial')}")
-        self.emit("log", f"Connected at {baud}: {info.get('model')} (flash {info.get('flash')})")
+        self.emit("display", "Display: " + nu.describe(info))
+        self.emit("log", f"Display found: {nu.describe(info)} (handshake at {baud} baud; "
+                         "the upload uses the baud chosen above)")
+
+    def selected_baud(self):
+        try:
+            return int(self.baud.get())
+        except ValueError:
+            return None
 
     def ask(self, question):
         answer = queue.Queue()
@@ -217,7 +223,7 @@ class App:
     def job_check(self):
         port = self.open_port()
         try:
-            baud, info = nu.connect(port)
+            baud, info = nu.connect(port, self.selected_baud())
             self.show_display(baud, info)
             self.emit("status", "Display found. " + HINT)
         finally:
@@ -226,7 +232,7 @@ class App:
     def job_upload(self, path, tft, baud, partial):
         port = self.open_port()
         try:
-            connect_baud, info = nu.connect(port)
+            connect_baud, info = nu.connect(port, baud)
             self.show_display(connect_baud, info)
             status, message = nu.check_model(tft, info.get("model", ""))
             self.emit("log", "Model check: " + message)

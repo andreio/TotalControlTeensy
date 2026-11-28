@@ -127,8 +127,12 @@ def parse_comok(reply):
     return dict(zip(names, fields))
 
 
-def connect(port):
-    for baud in CONNECT_BAUDS:
+def connect(port, first=None):
+    """Handshake; tries `first` (e.g. the upload baud) before the others. Through the Teensy
+    the USB side's baud doesn't matter, so the first try answers; a direct adapter must match
+    the display's current baud."""
+    bauds = [first] + [b for b in CONNECT_BAUDS if b != first] if first else CONNECT_BAUDS
+    for baud in bauds:
         port.set_baud(baud)
         port.drain(0.05)
         port.write(HANDSHAKE)
@@ -158,6 +162,13 @@ def check_model(tft, display_model):
 
 def fmt_size(n):
     return f"{n / 1048576:.2f} MB" if n >= 1048576 else f"{n / 1024:.0f} KB"
+
+
+def describe(info):
+    """'NX4827P043_011C, firmware 268, 123 MB flash' from the comok fields."""
+    flash = info.get("flash", "").split("-")[0]
+    flash = f"{fmt_size(int(flash))} flash" if flash.isdigit() else f"flash {info.get('flash')}"
+    return f"{info.get('model')}, firmware {info.get('firmware')}, {flash}"
 
 
 def upload(port, tft, baud, partial, progress=None, log=print, cancelled=lambda: False):
@@ -229,9 +240,9 @@ def main():
         path = args.port or default_port()
         port = Port(path)
         try:
-            baud, info = connect(port)
-            print(f"Connected on {path} at {baud}: {info.get('model')} "
-                  f"(firmware {info.get('firmware')}, flash {info.get('flash')}, serial {info.get('serial')})")
+            baud, info = connect(port, args.baud)
+            print(f"Display found on {path}: {describe(info)}, serial {info.get('serial')} "
+                  f"(handshake at {baud} baud)")
             if args.info:
                 return 0
             status, message = check_model(tft, info.get("model", ""))
