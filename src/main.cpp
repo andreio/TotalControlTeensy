@@ -1,6 +1,7 @@
 #include "midi_io.h"
 #include "nextion_firmware.h"
 #include "nextion_main.h"
+#include "nextion_passthrough.h"
 #include "storage.h"
 #include "switches.h"
 #include "sysex.h"
@@ -22,6 +23,9 @@ void setup() {
 int i = 0;
 void loop() {
   if (processNextionFirmware()) {
+    return;
+  }
+  if (processNextionPassthrough()) {
     return;
   }
   MIDI.read();
