@@ -141,25 +141,28 @@ def connect(port):
                       "(Teensy firmware with the pass-through? display powered? port free?)")
 
 
-def check_model(tft, display_model, force):
+def list_ports():
+    skip = ("Bluetooth", "debug-console")
+    return sorted(p for p in glob.glob("/dev/cu.*") if not any(s in p for s in skip))
+
+
+def check_model(tft, display_model):
+    """Returns ("match" | "unknown" | "mismatch", message)."""
     found = sorted({m.decode() for m in re.findall(rb"NX\d{4}[A-Z]\d{3}(?:_\d{3}[A-Z]?)?", tft[:BLOCK_SIZE])})
     if not found:
-        print("  model check: no model name found in the file header, not verified")
-        return
+        return "unknown", "no model name found in the file header, model not verified"
     if any(display_model.startswith(m[:10]) for m in found):
-        print(f"  model check: file is for {', '.join(found)}, matches the display")
-        return
-    message = f"file is for {', '.join(found)} but the display is {display_model}"
-    if not force:
-        raise UploadError(message + " (use --force to upload anyway)")
-    print(f"  model check: {message}; uploading anyway (--force)")
+        return "match", f"file is for {', '.join(found)}, matches the display"
+    return "mismatch", f"file is for {', '.join(found)} but the display is {display_model}"
 
 
 def fmt_size(n):
     return f"{n / 1048576:.2f} MB" if n >= 1048576 else f"{n / 1024:.0f} KB"
 
 
-def upload(port, tft, baud, partial):
+def upload(port, tft, baud, partial, progress=None, log=print, cancelled=lambda: False):
+    """progress(offset, size, skipped, bytes_per_s, eta_s) after each block; log(text) for events.
+    Returns (skipped_bytes, seconds)."""
     size = len(tft)
     command = f"whmi-wris {size},{baud},1" if partial else f"whmi-wri {size},{baud},0"
     port.write(command.encode() + FF)  # sent at the connect baud
@@ -171,6 +174,8 @@ def upload(port, tft, baud, partial):
     offset = skipped = 0
     start = time.monotonic()
     while offset < size:
+        if cancelled():
+            raise UploadError("cancelled; the display shows its update screen until a complete upload")
         block = tft[offset:offset + BLOCK_SIZE]
         port.write(block)
         reply = port.read(1, 10)
@@ -184,19 +189,22 @@ def upload(port, tft, baud, partial):
             target = struct.unpack("<I", raw)[0]
             if target > end:
                 skipped += target - end
-                print(f"\n  display already has bytes {end}..{target}: skipping {fmt_size(target - end)}")
+                log(f"display already has bytes {end}..{target}: skipping {fmt_size(target - end)}")
             offset = target if target else end
         else:
             raise UploadError(f"no acknowledgement after byte {end} (got {reply.hex() or 'nothing'})")
 
-        sent = offset - skipped
         elapsed = max(time.monotonic() - start, 1e-6)
-        speed = sent / elapsed
+        speed = (offset - skipped) / elapsed
         eta = (size - offset) / speed if speed else 0
-        print(f"\r  {100 * min(offset, size) / size:5.1f}%  {fmt_size(min(offset, size))} / {fmt_size(size)}"
-              f"  {speed / 1024:6.1f} KB/s  ETA {eta:4.0f} s", end="", flush=True)
-    print()
+        if progress:
+            progress(min(offset, size), size, skipped, speed, eta)
     return skipped, time.monotonic() - start
+
+
+def print_progress(offset, size, skipped, speed, eta):
+    print(f"\r  {100 * offset / size:5.1f}%  {fmt_size(offset)} / {fmt_size(size)}"
+          f"  {speed / 1024:6.1f} KB/s  ETA {eta:4.0f} s", end="", flush=True)
 
 
 def main():
@@ -226,10 +234,15 @@ def main():
                   f"(firmware {info.get('firmware')}, flash {info.get('flash')}, serial {info.get('serial')})")
             if args.info:
                 return 0
-            check_model(tft, info.get("model", ""), args.force)
+            status, message = check_model(tft, info.get("model", ""))
+            if status == "mismatch" and not args.force:
+                raise UploadError(message + " (use --force to upload anyway)")
+            print(f"  model check: {message}")
             mode = "full (v1.1)" if args.full else "partial (v1.2)"
             print(f"Uploading {os.path.basename(args.tft)} ({fmt_size(len(tft))}) at {args.baud} baud, {mode}")
-            skipped, seconds = upload(port, tft, args.baud, not args.full)
+            skipped, seconds = upload(port, tft, args.baud, not args.full, progress=print_progress,
+                                      log=lambda text: print(f"\n  {text}"))
+            print()
             note = f", {fmt_size(skipped)} skipped" if skipped else ""
             print(f"Done in {seconds:.0f} s{note}. The display reboots; the controller takes it back "
                   f"about 15 s later.")
