@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""
+Upload a Nextion .tft file to the display from macOS, through the Teensy's
+pass-through (src/nextion_passthrough.cpp) or a USB-serial adapter wired to the
+display. No Wine involved; standard library only.
+
+Protocol: Nextion Upload Protocol v1.2 (whmi-wris) by default. After the first
+4 KB block the display may answer 0x08 + a 4-byte offset: everything before it
+is already on the display, so the upload skips ahead (partial upload).
+--full uses v1.1 (whmi-wri) and always sends the whole file.
+
+Usage:
+  python3 scripts/nextion_upload.py FILE.tft [--port DEV] [--baud 921600] [--full] [--force]
+  python3 scripts/nextion_upload.py --info [--port DEV]      # connect and show the display
+
+--port defaults to the first /dev/cu.usbmodem* (the Teensy's Serial, i.e. COM1).
+Close Nextion Editor and any serial monitor on that port first.
+"""
+import argparse
+import fcntl
+import glob
+import os
+import re
+import select
+import struct
+import sys
+import termios
+import time
+
+FF = b"\xff\xff\xff"
+HANDSHAKE = b"DRAKJHSUYDGBNCJHGJKSHBDN" + FF + b"connect" + FF + b"\xff\xffconnect" + FF
+BLOCK_SIZE = 4096
+ACK = b"\x05"
+SKIP = b"\x08"  # v1.2: followed by the 4-byte little-endian offset to continue from
+
+# Baud rates to try when connecting. Through the Teensy any of them works on the
+# first try (the USB side's baud doesn't matter); a direct adapter must match.
+CONNECT_BAUDS = [115200, 921600, 9600, 57600, 38400, 19200, 230400, 250000, 256000, 512000, 4800, 2400]
+
+# macOS ioctls (sys/ioctl.h, IOKit/serial/ioss.h)
+TIOCMBIC = getattr(termios, "TIOCMBIC", 0x8004746B)
+TIOCM_DTR = getattr(termios, "TIOCM_DTR", 0x002)
+IOSSIOSPEED = 0x80085402  # set any baud rate, _IOW('T', 2, speed_t)
+
+
+class UploadError(Exception):
+    pass
+
+
+class Port:
+    """Raw serial port with timeouts, DTR off (keeps the firmware's debug text off the port)."""
+
+    def __init__(self, path):
+        self.path = path
+        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            fcntl.ioctl(self.fd, TIOCMBIC, struct.pack("I", TIOCM_DTR))
+        except OSError:
+            pass
+        self.set_baud(115200)
+
+    def set_baud(self, baud):
+        attrs = termios.tcgetattr(self.fd)
+        attrs[0] = 0  # iflag: no translation, no flow control
+        attrs[1] = 0  # oflag
+        attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attrs[3] = 0  # lflag: raw
+        standard = getattr(termios, f"B{baud}", None)
+        attrs[4] = attrs[5] = standard if standard is not None else termios.B9600
+        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        if standard is None:
+            fcntl.ioctl(self.fd, IOSSIOSPEED, struct.pack("L", baud))
+
+    def write(self, data):
+        view = memoryview(data)
+        while view:
+            try:
+                view = view[os.write(self.fd, view):]
+            except BlockingIOError:
+                select.select([], [self.fd], [], 1.0)
+        termios.tcdrain(self.fd)
+
+    def read(self, count, timeout):
+        """Up to `count` bytes; returns early only on timeout."""
+        data, deadline = b"", time.monotonic() + timeout
+        while len(data) < count:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+                break
+            try:
+                data += os.read(self.fd, count - len(data))
+            except BlockingIOError:
+                pass
+        return data
+
+    def read_until(self, marker, timeout):
+        data, deadline = b"", time.monotonic() + timeout
+        while marker not in data:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+                break
+            try:
+                data += os.read(self.fd, 4096)
+            except BlockingIOError:
+                pass
+        return data
+
+    def drain(self, seconds):
+        self.read(1 << 20, seconds)
+
+    def close(self):
+        os.close(self.fd)
+
+
+def default_port():
+    ports = sorted(glob.glob("/dev/cu.usbmodem*"))
+    if not ports:
+        raise UploadError("no /dev/cu.usbmodem* device found; is the Teensy connected? (or pass --port)")
+    return ports[0]
+
+
+def parse_comok(reply):
+    """comok <touch>,<reserved>,<model>,<firmware>,<mcu>,<serial>,<flash size>"""
+    line = reply[reply.index(b"comok") + 6:].split(FF)[0].decode("ascii", "replace")
+    fields = line.split(",")
+    names = ["touch", "reserved", "model", "firmware", "mcu", "serial", "flash"]
+    return dict(zip(names, fields))
+
+
+def connect(port):
+    for baud in CONNECT_BAUDS:
+        port.set_baud(baud)
+        port.drain(0.05)
+        port.write(HANDSHAKE)
+        # handshake + ~100 reply bytes on a wire at this baud, plus slack
+        reply = port.read_until(b"comok", 0.3 + 10 * (len(HANDSHAKE) + 100) / baud)
+        reply += port.read_until(FF, 0.3) if b"comok" in reply else b""
+        if b"comok" in reply:
+            return baud, parse_comok(reply)
+    raise UploadError("the display didn't answer the connect handshake at any baud rate "
+                      "(Teensy firmware with the pass-through? display powered? port free?)")
+
+
+def check_model(tft, display_model, force):
+    found = sorted({m.decode() for m in re.findall(rb"NX\d{4}[A-Z]\d{3}(?:_\d{3}[A-Z]?)?", tft[:BLOCK_SIZE])})
+    if not found:
+        print("  model check: no model name found in the file header, not verified")
+        return
+    if any(display_model.startswith(m[:10]) for m in found):
+        print(f"  model check: file is for {', '.join(found)}, matches the display")
+        return
+    message = f"file is for {', '.join(found)} but the display is {display_model}"
+    if not force:
+        raise UploadError(message + " (use --force to upload anyway)")
+    print(f"  model check: {message}; uploading anyway (--force)")
+
+
+def fmt_size(n):
+    return f"{n / 1048576:.2f} MB" if n >= 1048576 else f"{n / 1024:.0f} KB"
+
+
+def upload(port, tft, baud, partial):
+    size = len(tft)
+    command = f"whmi-wris {size},{baud},1" if partial else f"whmi-wri {size},{baud},0"
+    port.write(command.encode() + FF)  # sent at the connect baud
+    port.set_baud(baud)  # display (and the Teensy's relay) switch to the upload baud
+    reply = port.read(1, 10)
+    if reply != ACK:
+        raise UploadError(f"display didn't accept the upload ({command!r}), replied {reply.hex() or 'nothing'}")
+
+    offset = skipped = 0
+    start = time.monotonic()
+    while offset < size:
+        block = tft[offset:offset + BLOCK_SIZE]
+        port.write(block)
+        reply = port.read(1, 10)
+        end = offset + len(block)
+        if reply == ACK:
+            offset = end
+        elif reply == SKIP and partial:
+            raw = port.read(4, 2)
+            if len(raw) != 4:
+                raise UploadError(f"incomplete skip offset after byte {end}: {raw.hex()}")
+            target = struct.unpack("<I", raw)[0]
+            if target > end:
+                skipped += target - end
+                print(f"\n  display already has bytes {end}..{target}: skipping {fmt_size(target - end)}")
+            offset = target if target else end
+        else:
+            raise UploadError(f"no acknowledgement after byte {end} (got {reply.hex() or 'nothing'})")
+
+        sent = offset - skipped
+        elapsed = max(time.monotonic() - start, 1e-6)
+        speed = sent / elapsed
+        eta = (size - offset) / speed if speed else 0
+        print(f"\r  {100 * min(offset, size) / size:5.1f}%  {fmt_size(min(offset, size))} / {fmt_size(size)}"
+              f"  {speed / 1024:6.1f} KB/s  ETA {eta:4.0f} s", end="", flush=True)
+    print()
+    return skipped, time.monotonic() - start
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("tft", nargs="?", help=".tft file built by Nextion Editor")
+    parser.add_argument("--port", help="serial device (default: first /dev/cu.usbmodem*)")
+    parser.add_argument("--baud", type=int, default=921600, help="upload baud rate (default 921600)")
+    parser.add_argument("--full", action="store_true", help="v1.1 protocol, always send the whole file")
+    parser.add_argument("--force", action="store_true", help="upload even if the file is for another model")
+    parser.add_argument("--info", action="store_true", help="only connect and show the display's info")
+    args = parser.parse_args()
+    if not args.info and not args.tft:
+        parser.error("give a .tft file, or --info")
+
+    try:
+        tft = b""
+        if not args.info:
+            with open(args.tft, "rb") as f:
+                tft = f.read()
+            if not tft:
+                raise UploadError(f"{args.tft} is empty")
+        path = args.port or default_port()
+        port = Port(path)
+        try:
+            baud, info = connect(port)
+            print(f"Connected on {path} at {baud}: {info.get('model')} "
+                  f"(firmware {info.get('firmware')}, flash {info.get('flash')}, serial {info.get('serial')})")
+            if args.info:
+                return 0
+            check_model(tft, info.get("model", ""), args.force)
+            mode = "full (v1.1)" if args.full else "partial (v1.2)"
+            print(f"Uploading {os.path.basename(args.tft)} ({fmt_size(len(tft))}) at {args.baud} baud, {mode}")
+            skipped, seconds = upload(port, tft, args.baud, not args.full)
+            note = f", {fmt_size(skipped)} skipped" if skipped else ""
+            print(f"Done in {seconds:.0f} s{note}. The display reboots; the controller takes it back "
+                  f"about 15 s later.")
+        finally:
+            port.close()
+    except UploadError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\ninterrupted: the display shows an update screen until a complete upload", file=sys.stderr)
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
