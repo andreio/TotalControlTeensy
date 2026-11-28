@@ -1,4 +1,5 @@
 #include "midi_io.h"
+#include "debug.h"
 #include "rack.h"
 #include "tap.h"
 #include "ui.h"
@@ -12,10 +13,10 @@ void setupMidi() {
 
 // MIDI IN
 void onControlChange(uint8_t channel, uint8_t control, uint8_t value) {
-  Serial.println("received");
+  DEBUG_PRINTLN("received");
   if (channel == CC_RACK_CHANNEL) {
     if (control == CC_RACK_PING) {
-      Serial.println("received");
+      DEBUG_PRINTLN("received");
 
       sendRackUpdate();
     }

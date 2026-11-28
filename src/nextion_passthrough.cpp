@@ -9,6 +9,7 @@ const size_t RELAY_CHUNK = 256;       // host bytes relayed per loop()
 static bool relayOn = false;
 static bool uploadData = false; // after whmi-wri: TFT data, nothing to parse
 static uint32_t lastTraffic = 0;
+static uint32_t nextHostByteAt = 0; // micros()
 static uint32_t displayBaud = NEXTION_HIGH_BAUD; // what the display listens on
 
 static char command[COMMAND_MAX_LENGTH + 1];
@@ -60,8 +61,32 @@ static void onCommandSent() {
   terminatorCount = 0;
 }
 
+// Host bytes go out no faster than the host's baud would carry them, so the
+// display sees direct-wire timing. (Its replies to the editor's back-to-back
+// handshake commands come out merged when they all arrive at once.)
+static bool hostByteDue() {
+  uint32_t baud = PASSTHROUGH_SERIAL.baud();
+  if (!baud) {
+    return true;
+  }
+  uint32_t byteTime = 10000000UL / baud; // start + 8 data + stop bits, in us
+  uint32_t now = micros();
+  int32_t late = (int32_t)(now - nextHostByteAt);
+  if (late < 0) {
+    return false;
+  }
+  if (late > (int32_t)byteTime) { // idle: don't make up for lost time
+    nextHostByteAt = now;
+  }
+  nextHostByteAt += byteTime;
+  return true;
+}
+
 static void relayToDisplay() {
   for (size_t i = 0; i < RELAY_CHUNK && PASSTHROUGH_SERIAL.available(); i++) {
+    if (!hostByteDue()) {
+      break;
+    }
     uint8_t data = PASSTHROUGH_SERIAL.read();
     NEXTION.write(data);
     lastTraffic = millis();

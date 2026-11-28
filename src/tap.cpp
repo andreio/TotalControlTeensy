@@ -14,7 +14,7 @@ void updateTap() {
     tapValue = (tapValue + (ms - lastTapMs)) / 2;
   }
   lastTapMs = ms;
-  Serial.printf("Tapping...%d", tapValue);
+  DEBUG_PRINTF("Tapping...%d", tapValue);
 }
 
 void processTap() {

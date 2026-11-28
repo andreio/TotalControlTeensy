@@ -46,8 +46,8 @@ void processNextionTouch() {
   NEXTION_BUTTONS button = (NEXTION_BUTTONS)nextionBuffer[2];
   bool toggle = nextionBuffer[3];
 
-  Serial.printf("Page %d; button: %d: state: %d", pageNumber, button, toggle);
-  Serial.println();
+  DEBUG_PRINTF("Page %d; button: %d: state: %d", pageNumber, button, toggle);
+  DEBUG_PRINTLN();
   switch (button) {
   case BANK_UP:
     if (!toggle && pageNumber == MAIN_PAGE) {

@@ -30,7 +30,7 @@ void updateRackState(uint8_t index, bool triggered) {
 }
 
 void sendRackUpdate() {
-  Serial.println("times");
+  DEBUG_PRINTLN("times");
   MIDI.sendControlChange(CC_RACK_RECEIVE_1, rackTriggerState[0],
                          CC_RACK_CHANNEL);
   MIDI.sendControlChange(CC_RACK_RECEIVE_2, rackTriggerState[1],

@@ -129,8 +129,11 @@ void processNextionFirmwareChunk() {
 void flushUploadBuffer() {
   NEXTION.write(firmwareUploadPacketBuffer + firmwareUploadPacketOffset,
                 nextChunkSize);
-  if (NEXTION.available() >= 2)
-    Serial.printf("%02X:%02X\n", NEXTION.read(), NEXTION.read());
+  if (NEXTION.available() >= 2) {
+    int first = NEXTION.read();
+    int second = NEXTION.read();
+    DEBUG_PRINTF("%02X:%02X\n", first, second);
+  }
   nextChunkSize = 0;
   firmwareUploadPacketLength = 0;
   toggleFirmwareBufferOffset();

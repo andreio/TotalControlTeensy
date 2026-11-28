@@ -1,16 +1,19 @@
 #pragma once
 
 #include "Arduino.h"
+#include "debug.h"
 
 #define NT 255
 #define NEXTION Serial2
 #define NEXTION_PRINT(...)                                                     \
-  NEXTION.printf(__VA_ARGS__);                                                 \
-  NEXTION.write(NT);                                                           \
-  NEXTION.write(NT);                                                           \
-  NEXTION.write(NT);                                                           \
-  Serial.printf(__VA_ARGS__);                                                  \
-  Serial.println();
+  do {                                                                         \
+    NEXTION.printf(__VA_ARGS__);                                               \
+    NEXTION.write(NT);                                                         \
+    NEXTION.write(NT);                                                         \
+    NEXTION.write(NT);                                                         \
+    DEBUG_PRINTF(__VA_ARGS__);                                                 \
+    DEBUG_PRINTLN();                                                           \
+  } while (0)
 
 const int NEXTION_LOW_BAUD = 9600;
 const int NEXTION_HIGH_BAUD = 921600;
