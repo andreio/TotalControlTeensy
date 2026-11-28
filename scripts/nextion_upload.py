@@ -175,6 +175,12 @@ def upload(port, tft, baud, partial, progress=None, log=print, cancelled=lambda:
     """progress(offset, size, skipped, bytes_per_s, eta_s) after each block; log(text) for events.
     Returns (skipped_bytes, seconds)."""
     size = len(tft)
+    # As ESPHome's and UNUF/Nexus's v1.2 uploaders do: the first command after "connect" tends
+    # to fail (send a throwaway), and a sleeping display ignores the upload command.
+    port.write(b"bs=42" + FF)
+    port.write(b"sleep=0" + FF)
+    time.sleep(0.25)
+    port.drain(0.05)
     command = f"whmi-wris {size},{baud},1" if partial else f"whmi-wri {size},{baud},0"
     port.write(command.encode() + FF)  # sent at the connect baud
     port.set_baud(baud)  # display (and the Teensy's relay) switch to the upload baud
@@ -194,7 +200,7 @@ def upload(port, tft, baud, partial, progress=None, log=print, cancelled=lambda:
         if reply == ACK:
             offset = end
         elif reply == SKIP and partial:
-            raw = port.read(4, 2)
+            raw = port.read(4, 10)  # some firmware pauses seconds between 0x08 and the offset
             if len(raw) != 4:
                 raise UploadError(f"incomplete skip offset after byte {end}: {raw.hex()}")
             target = struct.unpack("<I", raw)[0]
