@@ -2,7 +2,13 @@
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 export async function launch(url, profile, size = [1700, 1000]) {
-  const port = 9333 + Math.floor(Math.random() * 500);
+  // A port nobody answers on: a Chrome left over from an earlier run may hold one on 127.0.0.1
+  // while ours binds [::1], and the tab list below would then be that other browser's.
+  let port;
+  for (let i = 0; i < 20; i++) {
+    port = 9333 + Math.floor(Math.random() * 500);
+    try { await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(300) }); } catch { break; }
+  }
   const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     ["--headless=new", "--disable-gpu", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
      `--window-size=${size[0]},${size[1]}`, "--hide-scrollbars", "about:blank"], { stdio: "ignore" });

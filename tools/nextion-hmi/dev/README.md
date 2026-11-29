@@ -17,7 +17,7 @@ Notes for whoever extends this tool: what exists, how to experiment safely, and 
 | `pane-tests/` (this folder) | Tests of the web pane, per area: Node tests of its pure code and browser tests through `cdp.mjs`. See "Testing the web pane without a screen". |
 | `CONTRACT.md` (this folder) | The server API and the library functions it relies on. |
 | `~/projects/totalcontrol/src/editor/displayEditor/` | The web pane (React, TypeScript, Tailwind, shadcn-style components). |
-| `~/.local/share/nextion-hmi-dev/` | Read-only samples (`samples/*.HMI`), the instruction-set text (`docs/`), Nextion2Text for reference (`ref/`), and `scratch/` for throwaway files. `samples/total-20261129.HMI` is the frozen copy of the real project that the tests under `pane-tests/` read as "the real project" (never the user's own file, which changes). |
+| `~/.local/share/nextion-hmi-dev/` | Read-only samples (`samples/*.HMI`), the instruction-set text (`docs/`), Nextion2Text for reference (`ref/`), and `scratch/` for throwaway files. `samples/total-20261129.HMI` is the frozen copy of the real project that the tests under `pane-tests/` read as "the real project" (never the user's own file, which changes). `samples/firmware-20261129/` is the firmware source of the same day (`git archive fa2ea4d src`): the test scripts that start a server export `NEXTION_FIRMWARE_SRC` to it, so the tests don't change when the firmware does. |
 
 ## Rules
 

@@ -14,6 +14,10 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 tool=$(cd "$here/../../.." && pwd)
+# The firmware the project is checked against is frozen with it (the sources
+# as they were when samples/total-20261129.HMI was copied), so the tests don't
+# change when the firmware does.
+export NEXTION_FIRMWARE_SRC=${NEXTION_FIRMWARE_SRC:-$HOME/.local/share/nextion-hmi-dev/samples/firmware-20261129}
 web=${WEB_REPO:-$HOME/projects/totalcontrol}
 work=${FLOW_SCRATCH:-${TMPDIR:-/tmp}/flow-pane-$$}
 port=${FLOW_PORT:-8414}
