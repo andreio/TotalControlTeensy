@@ -2,7 +2,7 @@
 
 For whoever writes the controller firmware. Display: NX4827P043_011, 480 × 272, direction 0, iso-8859-1. Serial at 921600 baud; the startup script sets the baud. Every command and every message ends in `FF FF FF`.
 
-The display has 13 pages. Page 0 (`main`) keeps today's firmware contract. Pages 1–11 are new: setup pages and a confirmation page. Page 12 is Nextion's stock keyboard.
+The display has 13 pages. Page 0 (`main`) keeps the ids of the original firmware and adds Quick Save (`save`, id 16); what it shows follows "Presets and the rack" below. Pages 1–11 are setup pages and a confirmation page. Page 12 is Nextion's stock keyboard.
 
 ## Rules that hold on every page
 
@@ -31,7 +31,7 @@ The display has 13 pages. Page 0 (`main`) keeps today's firmware contract. Pages
 
   The firmware should store the text when it receives `23` and refill the page when `66` arrives. X (cancel) sends nothing.
   - The field touch itself is not reported.
-  - The message is 3 + 8 + 3 = 14 bytes at most, so today's 10-byte receive buffer is too small.
+  - The message is 3 + 8 + 3 = 14 bytes at most, so the original 10-byte receive buffer was too small (firmware 1.1 uses 24 bytes).
 - **Power-on.** The startup script does the following, in order:
   1. sets `baud=921600`;
   2. sets `dim=dims`, the brightness last saved on the display;
@@ -63,41 +63,85 @@ Text colours (RGB565) that the firmware may set with `.pco`:
 | Value | Colour | Used for |
 |---|---|---|
 | 63322 | cream | normal text |
-| 50580 | — | label of a loop toggle (the design colour of `r%d` and `ls%d`) |
+| 50580 | — | label of a loop toggle, and of a loop on `main` that is clean (the design colour of `r%d` and `ls%d`) |
+| 64325 | orange | label of a loop on `main` that is dirty (`r%d.pco`); accent (the design colour of `pInf1`) |
 | 42161 | muted | "keep" / not applicable |
-| 64325 | orange | accent (the design colour of `pInf1`) |
+
+Both loop label colours read on both looks of a loop toggle on `main` (contrast ratio, as on the display's RGB565 colours): orange 64325 is 6.5:1 on the dark tile and 5.2:1 on the lit (green) tile, 50580 is 9.2:1 and 7.3:1.
 
 ## Page 0 `main`: performance
 
-Preset names sit along the top and bottom edges: loop0–3 at the top and loop4–7 at the bottom, next to their footswitches (today's layout). Between them, from top to bottom:
+Preset names sit along the top and bottom edges: loop0–3 at the top and loop4–7 at the bottom, next to their footswitches (the original layout). Between them, from top to bottom:
 
-- the bank row: bank down, bank number, bank name, bank up, tempo/tap, menu;
-- 9 rack loops in two rows;
-- Edit.
+- the bank row: bank down, the bank tile, bank up, tempo/tap, Edit, menu (`↓ | 04 VERSE | ↑ | 120 | ✎ | ≡`). The bank tile is one tile made of two texts: the bank number (`pInf0`) at its left and the bank name (`pInf1`) at its right;
+- 9 rack loops in two rows, and Save (a database icon over SAVE) at the end of the second row, where the original design had it.
 
 The live components are global (vscope 1), so they keep what the firmware sent when the user comes back from a setup page.
 
 | id | name | what | touch | firmware sends |
 |---|---|---|---|---|
-| 1 | pInf0 | bank number (max 10) | — | `pInf0.txt="04"` (today: `"Bank %d"`) |
-| 2 | pInf1 | bank name, orange (max 10) | — | `pInf1.txt="VERSE"` |
-| 3 | edit | Edit button | none: the display opens `preset` | — |
+| 1 | pInf0 | bank number, left part of the bank tile (max 10; 52 px wide in din32, so 2 or 3 characters show) | — | `pInf0.txt="04"` |
+| 2 | pInf1 | bank name, orange, right part of the bank tile (max 10; 140 px wide in din32, 8 characters show) | — | `pInf1.txt="VERSE"` |
+| 3 | edit | Edit button (pencil), in the bank row | none: the display opens `preset` | — |
 | 4, 5 | free | (today COPY, PASTE) | — | — |
 | 6 | bankUp | ↑ | release | — |
 | 7 | bankDown | ↓ | release | — |
 | 8, 9 | free | (today PAGE_LEFT, PAGE_RIGHT) | — | — |
 | 10 | menu | ≡ | none: the display opens `menu` | — |
-| 11–15 | r0–r4 | rack loops 1–5 | release (L0–L4) | `r%d.picc=3` on, `r%d.picc=2` off; `r%d.txt="DELAY"` (max 8; new) |
-| 16 | free | | — | — |
-| 17–20 | r5–r8 | rack loops 6, 7, channel 1, channel 2 | release (L5–L8) | same as above |
-| 21–28 | loop0–loop7 | the bank's presets A–H (max 8) | release (P0–P7) | `loop%d.txt="CLEAN"`; current preset `loop%d.picc=3`, others `=2` |
+| 11–15 | r0–r4 | rack loops 1–5 | release (L0–L4): toggles that live loop | `r%d.picc=3` on, `r%d.picc=2` off; `r%d.pco=64325` (orange) while the loop is dirty, `r%d.pco=50580` while it is clean; `r%d.txt="DELAY"`: the loop's name (max 8; an empty name is sent as `L1`…`L7`, `S1`, `S2`) |
+| 16 | save | Quick Save: database icon and SAVE, global | release | `save.picc=3` (lit, orange: there are dirty loops and a valid save target), `save.picc=2` (dark) otherwise. See "Quick Save" |
+| 17–20 | r5–r8 | rack loops 6, 7, channel 1, channel 2 | release (L5–L8) | same as r0–r4 |
+| 21–28 | loop0–loop7 | the bank's presets A–H (max 8) | release (P0–P7): fires the preset as a tap of its footswitch does | `loop%d.picc=3` for the active Scene preset and for every On/Off preset that is on, `loop%d.picc=2` for the others; `loop%d.txt`: the preset's toggle name while it is an On/Off preset that is on and its toggle name is not empty, else its preset name |
 | 29 | blink | mask, global | — | `blink.val=N`: bit i pulses `loop<i>` (0–7) |
 | 30–33 | aphV, comp, rising, blink_timer | blink engine | — | — |
 | 34 | tap_timer | beat timer (runs; `tim` 500) | — | `tap_timer.tim=<ms per beat>` (≥ 50), `tap_timer.en=0/1` |
 | 35 | tapOff | ends each flash after 100 ms | — | — |
-| 36 | pInf2 | tempo display and TAP pad (max 6) | press (TAP_BTN) | `pInf2.txt="120"` (today: ms). It flashes lit for 100 ms on every `tap_timer` tick |
+| 36 | pInf2 | tempo display and TAP pad (max 6) | press (TAP_BTN) | `pInf2.txt="120"` (BPM). It flashes lit for 100 ms on every `tap_timer` tick |
 
-Design texts: the presets show `Preset`, the loops `L1`…`L7`, `S1`, `S2` (the web editor's default loop names), the bank `Bank 0` / `BANK NAME`, and the tempo `120`.
+The components that report a touch report it on release only, except TAP (press only). `save` and the loop toggles show only what the firmware sends: touching them changes nothing on the display by itself.
+
+Design texts: the presets show `Preset`, the loops `L1`…`L7`, `S1`, `S2` (the web editor's default loop names), the bank `00` / `BANK`, and the tempo `120`. Save's SAVE is drawn into the pictures.
+
+## Presets and the rack
+
+What page 0 shows follows these rules (the rack contract of 2026-11-29). The pedal owns the state; the display only shows what it is sent.
+
+**Press again.** Every preset has a mode, chosen on page `preset` (`pmode`) and kept in the preset's options byte: Scene (0, the default, and what every existing preset is) or On/Off (1).
+
+- Scene: a press fires the preset's Press messages and makes it the active preset. Pressing it again fires it again and puts the loops back to its saved scene; changes made by hand are dropped.
+- On/Off: the first press fires its Press messages and turns it on. The pedal records `before` (the loops before the press) and `changed` = `before` XOR `after`. A second press turns it off: the loops in `changed` go back to `before`, and its 2nd press messages (action 6) fire. If another preset changes one of its `changed` loops, it goes dark without sending anything. Loops touched by hand don't count.
+- A rack preset message (TC PC) applies like a Loops message whose 9 entries are SET or UNSET.
+
+**Loops.** Loop messages apply in slot order: UNCHANGED keeps a loop, SET turns it on, UNSET off, TOGGLE flips it. After all messages of a press the pedal sends one CC pair (CC 23, CC 24 on channel 15), and only if the loops changed. The pedal is the authority for the loop state. A bank change sends nothing. The live loops, the bank, the active preset and the on-flags are kept and restored at power-on, followed by one CC pair.
+
+**Dirty loops.** `after` is the loop state right after the last fire or save of the active preset. A loop whose live state differs from `after` is dirty.
+
+**What `main` shows:**
+
+| What | firmware sends |
+|---|---|
+| a live loop on / off | `r%d.picc=3` / `r%d.picc=2` |
+| a loop dirty / clean | `r%d.pco=64325` (orange) / `r%d.pco=50580` |
+| the loop names | `r%d.txt="DELAY"`; an empty name as `L1`…`L7`, `S1`, `S2` |
+| presets lit | `loop%d.picc=3` for the active Scene preset and for every On/Off preset that is on; `loop%d.picc=2` for the others |
+| preset texts | `loop%d.txt`: the toggle name while the preset is an On/Off preset that is on and the toggle name is not empty; else the preset name |
+| Save | `save.picc=3` while there are dirty loops and Save has a preset to write to (below); `save.picc=2` otherwise |
+
+### Quick Save
+
+`save` (id 16, release) writes the live loops to the active preset. It does nothing, and stays dark, when there is no active preset, when the active preset is in another bank than the one shown, or when it is an On/Off preset that is off.
+
+- What it writes. Scene: all 9 loops, as SET or UNSET. On/Off (on): only the dirty loops become SET or UNSET; the others keep their entries.
+- Where it writes, the first that applies:
+  1. the preset's first Loops (TC CC) message with action Press;
+  2. the rack preset that the preset's rack preset (TC PC) message points to, always all 9 loops. If other presets point to that rack preset as well, ask first on `confirm`: `askT.txt="Also changes 3 presets"`, with what they are in `askD`;
+  3. a new Loops message with action Press, in the first empty slot (type None);
+  4. all 8 slots in use: `confirm` with only Cancel, `askT.txt="No free message on B04 A"` (see "A message with only Cancel" under page 11).
+- If a Scene preset's stored loop message holds UNCHANGED or TOGGLE entries, ask once on `confirm` before it becomes a full scene (for example `askT.txt="Save all 9 loops?"`, `askD.txt="B04 A keeps some loops as they are."`).
+- While `confirm` is open for Save, Yes (`askB1`) saves and Cancel (`askB0`) does not; then the firmware sends `page main`.
+- After a save no loop is dirty: `r%d.pco=50580` and `save.picc=2`.
+
+The rack link stays on channel 15 (the rack hard-codes it; page `midi` shows it read-only). Loop names stay on the pedal.
 
 ## Page 1 `menu`: setup home
 
@@ -143,11 +187,14 @@ Some headers also have live fields named `topF0` and `topF1` (max 10, din20 font
 |---|---|---|---|
 | 4 | topF0 | — | caption PRESET: `topF0.txt="B04 A"` |
 | 5 | topF1 | — | caption STATE: `topF1.txt="EDITED"`, or `""` when saved |
-| 7 | pname | keyboard: `23 03 07 <text>` | `pname.txt="CLEAN"` (max 8, global) |
-| 9 | tname | keyboard: `23 03 09 <text>` | `tname.txt="BOOST"`: the toggle name (max 8, global) |
+| 7 | pname | keyboard: `23 03 07 <text>` | `pname.txt="CLEAN"` (max 8, global). Caption NAME |
+| 9 | tname | keyboard: `23 03 09 <text>` | `tname.txt="BOOST"`: the toggle name (max 8, global). Caption ON/OFF NAME: it is what `loop%d` shows on `main` while this preset is an On/Off preset that is on, and Scene presets don't use it. Optional: `tname.pco=42161` (dimmed) while the mode is Scene, `tname.pco=63322` while it is On/Off |
 | 10–17 | msg0–msg7 | release; the display also opens `message` | `msg%d.txt="PC 12"` (max 12): a summary of message 1–8, e.g. `PC 12`, `CC 7=127`, `LOOPS`, `RACK 12`, `TAP`, `-` |
 | 18 | revert | release | throw the edits away. Ask first |
-| 19 | save | release | write the preset to FRAM |
+| 19 | save | release | write the preset to FRAM (its options byte, the mode, included) |
+| 20 | pmode | release | "Press again": SCENE or ON/OFF, the two drawn side by side with the chosen one lit. Each release switches the edited preset's mode (an edit like the others, kept in RAM until Save). Show it: Scene `pmode.picc=6`, On/Off `pmode.picc=7`. The display changes nothing by itself; send it on every `66 03` |
+
+The second row is NAME (`pname`), PRESS AGAIN (`pmode`) and ON/OFF NAME (`tname`), in that order.
 
 The firmware keeps edits in RAM until Save. If a `66` arrives from another page while there are unsaved edits, it should open `confirm` ("Save changes?").
 
@@ -158,7 +205,7 @@ The firmware knows which message from the `msg%d` touch on page 3.
 | id | name | touch | firmware sends / meaning |
 |---|---|---|---|
 | 4 | topF0 | — | caption MESSAGE: `topF0.txt="B04 A MSG 3"` |
-| 6–11 | actS0–actS5 | release | Action: 0 Off, 1 Press, 2 Release, 3 Long, 4 Long up, 5 Tap. The display lights the touched one and darkens the others by itself. To show a value: `actS<n>.picc=9`, others `=8` |
+| 6–11, 33 | actS0–actS5, actS6 | release | Action: 0 Off, 1 Press, 2 Release, 3 Long, 4 Long up, 5 Tap, 6 2nd press (`SECOND_PRESS`). The seven segments sit in one row in this order; `actS6` (2ND PRESS) is the last one but has id 33, after `clear`. The display lights the touched one and darkens the other six by itself. To show a value: `actS<n>.picc=9`, the others `=8` (all seven) |
 | 13–17 | mtypeS0–mtypeS4 | release | Type: 0 None, 1 CC, 2 PC, 3 Loops (TC change), 4 Rack (TC program change). Same picc numbers |
 | 19, 20 | numM, numP | press and release | number: CC 0–127, PC 0–127, rack preset 0–127 |
 | 21 | numT | — | `numT.txt="12"` (max 10); `"-"` when it does not apply (send `numT.pco=42161`) |
@@ -179,7 +226,7 @@ Shown per type, as the web editor does:
 | Loops | `-` | `-` | `-` | — (the loop states are on `loops`) |
 | Rack | rack preset | `-` | `-` | — |
 
-When Action is Tap, the type does not matter and the message uses CC number and channel.
+When Action is Tap, the type does not matter and the message uses CC number and channel. A 2nd press message is sent only when an On/Off preset is turned off by a second press (see "Presets and the rack").
 
 ## Page 5 `loops`: loop states
 
@@ -233,11 +280,11 @@ The firmware stores the names, uses them for `r%d.txt` on `main` and `ls%d.txt` 
 | 9 | sendToH | release | next choice |
 | 11, 12 | remoteM, remoteP | press and release | channel on which CC 0–5 remote-control the pedal: OFF, 1–16 |
 | 13 | remoteT | — | `remoteT.txt="16"` / `"OFF"` |
-| 15, 16 | rackChM, rackChP | press and release | rack link channel (today fixed at 15 in the library's 1-based numbering) |
-| 17 | rackChT | — | `rackChT.txt="15"` |
+| 15, 16 | rackChM, rackChP | none: they report nothing, and are drawn without − and + | — |
+| 17 | rackChT | — | shows `15` by itself (its design text). Nothing needs to be sent; `rackChT.txt="15"` is harmless |
 | 18 | note | — | static: "Remote: CC 0-5 move banks and tap" |
 
-These settings do not exist in today's firmware. They are proposed and need storage.
+The rack link channel is read-only: the rack hard-codes channel 15 (1-based), so the tile says RACK CHANNEL, FIXED and shows 15. The components keep their ids. MIDI thru, send to and the remote channel are kept in the firmware's settings.
 
 ## Page 9 `tempo`
 
@@ -262,7 +309,7 @@ These settings do not exist in today's firmware. They are proposed and need stor
 
 ## Page 11 `confirm`: question before anything destructive
 
-Only the firmware opens and closes this page. The sequence:
+Only the firmware opens and closes this page. Quick Save on `main` uses it too (see "Quick Save"). The sequence:
 
 1. The firmware sends `page confirm` (or `page 11`).
 2. The display sends `66 0B FF FF FF`.
@@ -271,6 +318,8 @@ Only the firmware opens and closes this page. The sequence:
 5. The firmware acts and sends `page <where the user was or is going>`.
 
 The Yes button is drawn red (danger). Use the page for: paste over a preset, revert, clear a message, factory reset, and leaving a preset or rack preset with unsaved edits.
+
+**A message with only Cancel** (Quick Save's "No free message on B04 A"): after the texts, send `vis askB1,0` (Yes no longer reacts) and `fill 332,190,112,41,12645` (paints Yes's place, its shadow line included, in the dialog's colour). Cancel (`askB0`) then closes it. Both last only until the page is shown again, so the next `page confirm` has Yes back.
 
 ## Page 12 `keybdA`
 
@@ -289,48 +338,23 @@ home on every setup page --> main
 
 The firmware opens and closes `confirm`. It may also send `page main` (for example after a footswitch press while a setup page is open).
 
-## Today's firmware with this display
+## Which firmware works with this display
 
-**What works unchanged on page 0:**
-- preset names (`loop%d.txt`), bank (`pInf0`, `pInf1`);
-- tempo text and beat flash (`pInf2.txt`, `tap_timer.tim`);
-- rack loops: touch L0–L8 toggles them, `r%d.picc=3/2` lights them, pictures 2 and 3 are the dark and lit sheets;
-- bank up and down (6, 7, release);
-- tap (36, press only);
-- `blink.val` from the footswitches;
-- redraw at power-on (`00 00 00 FF FF FF`).
+**Firmware 1.1** (`src/`, written with the rack integration of 2026-11-29) implements the tables above: every page, the `66` and `23` messages, presets fired from the footswitches, the loop state, Quick Save and the settings. `hmi ids display/TotalControl.HMI --firmware` reports no mismatch. It compiles and its logic passes tests on a computer; it has not yet run on the pedal.
 
-`hmi ids display/TotalControl.HMI --firmware` reports no missing name, command or picture on `main`. On page 0 it reports only the four free ids, 4, 5, 8 and 9 (COPY, PASTE, PAGE_LEFT, PAGE_RIGHT), which is intended.
+Where it differs from, or adds to, the tables:
+- The rack-preset target of Quick Save also needs a Rack message with action Press.
+- Save stays lit when all 8 messages of the preset are used, so that a press can say why nothing was saved (the Cancel-only message).
+- Remote control (CC 0, 2, 5 on the remote channel) defaults to channel 16. CC 1, 3 and 4, which moved between the old pages, now show `main`.
+- Preset messages and the clock follow "send to" (DIN, USB or both); the rack link always goes out on DIN, channel 15.
+- A footswitch pressed while a setup page is open fires its preset; the display stays on that page.
+- `about` on `device` shows the firmware's version only.
 
-**What is different:**
-- EDIT (3) and SETTINGS (10) no longer report touches; they open pages.
-- The loop toggles show `L1`…`S2` until a firmware sends `r%d.txt`.
-
-**What does not work with today's firmware:**
-- **The setup pages.** Today's firmware ignores `66` and `23` and never fills them.
-- **Touch handlers on the wrong page.** Its handlers for PAGE_LEFT and PAGE_RIGHT (8, 9), L0–L8 (11–15, 17–20) and TAP_BTN (36) act on any page id, so touches on setup pages would toggle rack loops or change pages. Affected components:
-
-  | Page | Components |
-  |---|---|
-  | presets | pre1–pre5, pre7, copy, paste |
-  | preset | msg1–msg5, msg7, revert, save |
-  | message | actS2, actS3, actS5, mtypeS0–S2, mtypeS4, numM, numP |
-  | loops | ls3, ls4, ls6–ls8 |
-  | rack | rpSend, rpLoopsH, rpSave |
-  | midi | sendToH, remoteM, remoteP, rackChM |
-  | tempo | tap, clockH |
-  | device | lpressM, reset |
-
-- **Its page variables.** Its `nextionPage` (0–2) and `page %d` redraws (bank change by MIDI CC, startup, the end of a pass-through upload) send the display to `main`, `menu` or `presets`. CC 4 (`TAP_MOVE_CC`) can open any page number.
-
-**What the new firmware must do:**
-- Use the enums below.
-- Check the page id on every touch.
-- Parse `66` and `23`.
-- Fill each page on `66`.
-- Keep a "current preset" and light it on `main`.
-- Implement the settings above (MIDI thru, output, remote channel, rack channel, clock out, long press) with storage.
-- Grow the receive buffer to at least 14 bytes.
+**Older firmware** (before 2026-11-29) shows `main` only in part and must not be used with this display:
+- it never fills the setup pages (it ignores `66` and `23`);
+- its touch handlers act on any page, so touches on setup pages toggle rack loops or change pages;
+- its `page %d` redraws open `menu` or `presets` in place of the old performance pages;
+- its `"Bank %d"` text does not fit the bank number tile, and it ignores Save (16).
 
 ## C enums (`tools/nextion-hmi/hmi ids display/TotalControl.HMI --format c`)
 
@@ -369,6 +393,7 @@ enum NEXTION_MAIN_IDS {
   MAIN_R2 = 13,
   MAIN_R3 = 14,
   MAIN_R4 = 15,
+  MAIN_SAVE = 16,
   MAIN_R5 = 17,
   MAIN_R6 = 18,
   MAIN_R7 = 19,
@@ -441,7 +466,8 @@ enum NEXTION_PRESET_IDS {
   PRESET_MSG6 = 16,
   PRESET_MSG7 = 17,
   PRESET_REVERT = 18,
-  PRESET_SAVE = 19
+  PRESET_SAVE = 19,
+  PRESET_PMODE = 20
 };
 
 // Page message (id 4)
@@ -477,7 +503,8 @@ enum NEXTION_MESSAGE_IDS {
   MESSAGE_CHAN_T = 29,
   MESSAGE_OMNI = 30,
   MESSAGE_LOOPS_BTN = 31,
-  MESSAGE_CLEAR = 32
+  MESSAGE_CLEAR = 32,
+  MESSAGE_ACT_S6 = 33
 };
 
 // Page loops (id 5)
