@@ -1,0 +1,450 @@
+{
+ "source": {
+  "editor": "1.68.2"
+ },
+ "series": [
+  {
+   "code": 0,
+   "name": "Basic",
+   "note": "T series, the entry level: little memory and the slowest processor.",
+   "models": [
+    {
+     "name": "NX3224T024_011",
+     "inch": "2.4",
+     "width": 240,
+     "height": 320,
+     "flash": "4M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 4120278951
+    },
+    {
+     "name": "NX3224T028_011",
+     "inch": "2.8",
+     "width": 240,
+     "height": 320,
+     "flash": "4M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 339949627
+    },
+    {
+     "name": "NX4024T032_011",
+     "inch": "3.2",
+     "width": 240,
+     "height": 400,
+     "flash": "4M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 1833520553
+    },
+    {
+     "name": "NX4832T035_011",
+     "inch": "3.5",
+     "width": 320,
+     "height": 480,
+     "flash": "16M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 2990260248
+    },
+    {
+     "name": "NX4827T043_011",
+     "inch": "4.3",
+     "width": 480,
+     "height": 272,
+     "flash": "16M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 3391712945
+    },
+    {
+     "name": "NX8048T050_011",
+     "inch": "5.0",
+     "width": 800,
+     "height": 480,
+     "flash": "16M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 2276276963
+    },
+    {
+     "name": "NX8048T070_011",
+     "inch": "7.0",
+     "width": 800,
+     "height": 480,
+     "flash": "16M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 136297932
+    }
+   ]
+  },
+  {
+   "code": 100,
+   "name": "Discovery",
+   "note": "F series: the memory of the Basic series with a faster processor.",
+   "models": [
+    {
+     "name": "NX3224F024_011",
+     "inch": "2.4",
+     "width": 240,
+     "height": 320,
+     "flash": "4M",
+     "ram": 3584,
+     "frequency": "64M",
+     "id": 1531560380
+    },
+    {
+     "name": "NX3224F028_011",
+     "inch": "2.8",
+     "width": 240,
+     "height": 320,
+     "flash": "4M",
+     "ram": 3584,
+     "frequency": "64M",
+     "id": 3130822176
+    },
+    {
+     "name": "NX4832F035_011",
+     "inch": "3.5",
+     "width": 320,
+     "height": 480,
+     "flash": "16M",
+     "ram": 3584,
+     "frequency": "64M",
+     "id": 484734467
+    }
+   ]
+  },
+  {
+   "code": 1,
+   "name": "Enhanced",
+   "note": "K series: more flash than Basic and, from 3.5 inches up, more RAM and speed; adds a clock, EEPROM and GPIO pins.",
+   "models": [
+    {
+     "name": "NX3224K024_011",
+     "inch": "2.4",
+     "width": 240,
+     "height": 320,
+     "flash": "16M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 1551799041
+    },
+    {
+     "name": "NX3224K028_011",
+     "inch": "2.8",
+     "width": 240,
+     "height": 320,
+     "flash": "16M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 3182156957
+    },
+    {
+     "name": "NX4024K032_011",
+     "inch": "3.2",
+     "width": 240,
+     "height": 400,
+     "flash": "16M",
+     "ram": 3584,
+     "frequency": "48M",
+     "id": 3298928911
+    },
+    {
+     "name": "NX4832K035_011",
+     "inch": "3.5",
+     "width": 320,
+     "height": 480,
+     "flash": "32M",
+     "ram": 8192,
+     "frequency": "108M",
+     "id": 466822334
+    },
+    {
+     "name": "NX4827K043_011",
+     "inch": "4.3",
+     "width": 480,
+     "height": 272,
+     "flash": "32M",
+     "ram": 8192,
+     "frequency": "108M",
+     "id": 1673628183
+    },
+    {
+     "name": "NX8048K050_011",
+     "inch": "5.0",
+     "width": 800,
+     "height": 480,
+     "flash": "32M",
+     "ram": 8192,
+     "frequency": "108M",
+     "id": 776330821
+    },
+    {
+     "name": "NX8048K070_011",
+     "inch": "7.0",
+     "width": 800,
+     "height": 480,
+     "flash": "32M",
+     "ram": 8192,
+     "frequency": "108M",
+     "id": 2717342058
+    }
+   ]
+  },
+  {
+   "code": 3,
+   "name": "Intelligent",
+   "note": "P series: far more memory and speed than Basic, Discovery and Enhanced; has audio, video, animation and transparency.",
+   "models": [
+    {
+     "name": "NX4827P043_011",
+     "inch": "4.3",
+     "width": 480,
+     "height": 272,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 403794394
+    },
+    {
+     "name": "NX8048P043_011",
+     "inch": "4.3",
+     "width": 800,
+     "height": 480,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 2824446755
+    },
+    {
+     "name": "NX8048P050_011",
+     "inch": "5.0",
+     "width": 800,
+     "height": 480,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 1435843976
+    },
+    {
+     "name": "NX8048P070_011",
+     "inch": "7.0",
+     "width": 800,
+     "height": 480,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 3660036775
+    },
+    {
+     "name": "NX1060P070_011",
+     "inch": "7.0",
+     "width": 1024,
+     "height": 600,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 3291771842
+    },
+    {
+     "name": "NX1060P101_011",
+     "inch": "10.1",
+     "width": 1024,
+     "height": 600,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 1338265504
+    }
+   ]
+  },
+  {
+   "code": 6,
+   "name": "Edge",
+   "note": "E series: 480 \u00d7 480 and 480 \u00d7 800 panels with the memory and speed of the Intelligent series.",
+   "models": [
+    {
+     "name": "NX4848E021_011",
+     "inch": "2.1",
+     "width": 480,
+     "height": 480,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 2725710590
+    },
+    {
+     "name": "NX4848E028_011",
+     "inch": "2.8",
+     "width": 480,
+     "height": 480,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 188592459
+    },
+    {
+     "name": "NX4848E040_011",
+     "inch": "4.0",
+     "width": 480,
+     "height": 480,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 565358437
+    },
+    {
+     "name": "NX4880E043_011",
+     "inch": "4.3",
+     "width": 480,
+     "height": 800,
+     "flash": "128M",
+     "ram": 524288,
+     "frequency": "200M",
+     "id": 3080719740
+    }
+   ]
+  }
+ ],
+ "directions": [
+  0,
+  90,
+  180,
+  270
+ ],
+ "encodings": [
+  {
+   "name": "ascii",
+   "code": 1
+  },
+  {
+   "name": "iso-8859-1",
+   "code": 3
+  },
+  {
+   "name": "gb2312",
+   "code": 2
+  },
+  {
+   "name": "ks_c_5601-1987",
+   "code": 15
+  },
+  {
+   "name": "big5",
+   "code": 16
+  },
+  {
+   "name": "windows-1255",
+   "code": 17
+  },
+  {
+   "name": "windows-1256",
+   "code": 18
+  },
+  {
+   "name": "windows-1257",
+   "code": 19
+  },
+  {
+   "name": "windows-1258",
+   "code": 20
+  },
+  {
+   "name": "windows-874",
+   "code": 21
+  },
+  {
+   "name": "koi8-r",
+   "code": 22
+  },
+  {
+   "name": "shift-jis",
+   "code": 23
+  },
+  {
+   "name": "iso-8859-2",
+   "code": 4
+  },
+  {
+   "name": "iso-8859-3",
+   "code": 5
+  },
+  {
+   "name": "iso-8859-4",
+   "code": 6
+  },
+  {
+   "name": "iso-8859-5",
+   "code": 7
+  },
+  {
+   "name": "iso-8859-6",
+   "code": 8
+  },
+  {
+   "name": "iso-8859-7",
+   "code": 9
+  },
+  {
+   "name": "iso-8859-8",
+   "code": 10
+  },
+  {
+   "name": "iso-8859-9",
+   "code": 11
+  },
+  {
+   "name": "iso-8859-11",
+   "code": 14
+  },
+  {
+   "name": "iso-8859-13",
+   "code": 12
+  },
+  {
+   "name": "iso-8859-15",
+   "code": 13
+  },
+  {
+   "name": "utf-8",
+   "code": 24
+  }
+ ],
+ "defaults": {
+  "series": 0,
+  "encoding": "iso-8859-1",
+  "direction": null
+ },
+ "flags": {
+  "ignorePictures": {
+   "offset": 39,
+   "label": "Ignore image resources at compile time"
+  },
+  "ignoreLibraries": {
+   "offset": 38,
+   "label": "Ignore library resources at compile time"
+  }
+ },
+ "new": {
+  "main": "00000000600000000144210000004f000000000000000000600000000100000000000000020000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000",
+  "program": "new/Program.s",
+  "page": "new/page0.pa",
+  "pageName": "page0",
+  "pageSize": [
+   240,
+   320
+  ],
+  "entries": [
+   "Program.s",
+   "0.pa",
+   "main.HMI"
+  ],
+  "entryPads": [
+   "020000/bf2200/000000"
+  ],
+  "dataStart": 7340032
+ }
+}

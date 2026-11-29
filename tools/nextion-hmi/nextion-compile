@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+"""
+Compile a Nextion .HMI project to a .tft with the official Nextion Editor,
+running under Wine with no window on screen.
+
+  nextion-compile IN.HMI OUT.tft      compile
+  nextion-compile --warm              start the editor now, so the next compile is quick
+  nextion-compile --stop              close the editor
+  nextion-compile --setup             (re)create the private editor environment
+
+How it works: the first run clones the Wine prefix and the editor folder into
+~/.local/share/nextion-compile (instant APFS clones), switches that prefix to
+Wine's "null" display driver so nothing is drawn, and builds a small agent
+(compile/NxHook.cs) that the .NET runtime loads into the editor. A compile
+opens a copy of IN.HMI in that editor, has the agent raise the editor's own
+Compile and "TFT file output" commands, and copies the .tft out. IN.HMI itself
+is only read. Your normal editor, its prefix and its settings are not touched,
+and the clone has no serial ports.
+
+Starting the editor takes about 20 s, a compile in a running one a few
+seconds. So the editor is left running (unseen, about 400 MB) and closes
+itself after half an hour without a compile.
+
+Environment:
+  NEXTION_COMPILE_IDLE   seconds the editor stays running after a compile
+                         (default 1800); 0 closes it at the end of every compile
+  NEXTION_COMPILE_HOME   where the private environment lives
+  NEXTION_WINEPREFIX     prefix to clone (default ~/.wine-nextion)
+  NEXTION_EDITOR_DIR     editor folder to clone (default ~/projects/nextion editor)
+  NEXTION_WINE_BIN       Wine's bin folder
+"""
+import argparse
+import fcntl
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+HOOK_SOURCE = HERE / "compile" / "NxHook.cs"
+
+
+def env_path(name, default):
+    return Path(os.environ.get(name, default)).expanduser()
+
+
+HOME = env_path("NEXTION_COMPILE_HOME", "~/.local/share/nextion-compile")
+SOURCE_PREFIX = env_path("NEXTION_WINEPREFIX", "~/.wine-nextion")
+SOURCE_EDITOR = env_path("NEXTION_EDITOR_DIR", "~/projects/nextion editor")
+WINE_BIN = env_path("NEXTION_WINE_BIN", "/Applications/Wine Stable.app/Contents/Resources/wine/bin")
+
+PREFIX = HOME / "pfx"
+EDITOR = HOME / "editor"
+JOB = HOME / "job"
+HOOK = HOME / "hook"            # the agent's command files
+EDITOR_LOG = HOME / "editor.log"
+STAMP = HOME / "setup-stamp"
+CSC = r"C:\windows\Microsoft.NET\Framework\v3.5\csc.exe"
+EDITOR_EXE = "Nextion Editor.exe"
+
+START_TIMEOUT = 240     # seconds for the editor to open the project
+COMPILE_TIMEOUT = 600
+OUTPUT_TIMEOUT = 120
+LOCK_WAIT = 300         # seconds to wait for another compile in the same environment
+# The editor stays running after a compile, and closes itself after this many
+# seconds without another one. 0: close it at the end of every compile.
+IDLE = int(os.environ.get("NEXTION_COMPILE_IDLE", "1800"))
+OPEN_ITEM = "main/bar5/buttonItem1/buttonItem8"  # File > Open
+
+
+class CompileError(Exception):
+    pass
+
+
+class ProjectError(CompileError):
+    """The editor refused the project; a freshly started editor would too."""
+
+
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def win_path(path):
+    return "Z:" + str(path).replace("/", "\\")
+
+
+def wine_env(extra=None):
+    env = dict(os.environ)
+    env.pop("ANTHROPIC_API_KEY", None)  # don't leak keys into Windows processes
+    env["PATH"] = "%s:%s" % (WINE_BIN, env.get("PATH", ""))
+    env["WINEPREFIX"] = str(PREFIX)
+    env["WINEDEBUG"] = "-all"
+    env["MVK_CONFIG_LOG_LEVEL"] = "0"
+    env.update(extra or {})
+    return env
+
+
+def wine(*args, **kwargs):
+    return subprocess.run(["wine", *args], env=wine_env(), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, **kwargs)
+
+
+def stop_wine():
+    subprocess.run(["wineserver", "-k"], env=wine_env(), stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+    subprocess.run(["wineserver", "-w"], env=wine_env(), stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+
+
+# ---- one-time setup -------------------------------------------------------
+
+def clone(source, target):
+    """Copy a folder; an APFS clone when possible, so it's instant and free."""
+    if subprocess.run(["cp", "-c", "-R", str(source), str(target)],
+                      stderr=subprocess.DEVNULL).returncode != 0:
+        shutil.rmtree(target, ignore_errors=True)
+        subprocess.run(["cp", "-R", str(source), str(target)], check=True)
+
+
+def setup_stamp():
+    digest = hashlib.sha256(HOOK_SOURCE.read_bytes()).hexdigest()
+    return "%s\n%s\n%s\n" % (digest, SOURCE_PREFIX, SOURCE_EDITOR)
+
+
+def is_set_up():
+    return (STAMP.exists() and STAMP.read_text() == setup_stamp()
+            and (EDITOR / "NxHook.dll").exists() and PREFIX.is_dir())
+
+
+def setup():
+    for path, what in ((SOURCE_PREFIX, "Wine prefix"), (SOURCE_EDITOR / EDITOR_EXE, "Nextion Editor"),
+                       (WINE_BIN / "wine", "Wine")):
+        if not path.exists():
+            raise CompileError("%s not found at %s" % (what, path))
+    log("setting up the private editor environment in %s ..." % HOME)
+    HOME.mkdir(parents=True, exist_ok=True)
+    if PREFIX.exists():
+        stop_wine()
+    for path in (PREFIX, EDITOR, JOB, HOOK):
+        shutil.rmtree(path, ignore_errors=True)
+    STAMP.unlink(missing_ok=True)
+    clone(SOURCE_PREFIX, PREFIX)
+    clone(SOURCE_EDITOR, EDITOR)
+
+    # No serial ports in the clone: it must never reach the display or the Teensy.
+    registry = PREFIX / "system.reg"
+    text = registry.read_text(encoding="utf-8", errors="surrogateescape")
+    text = re.sub(r'(?m)^"COM\d+"="[^"\n]*"\n', "", text)
+    registry.write_text(text, encoding="utf-8", errors="surrogateescape")
+    for link in (PREFIX / "dosdevices").glob("com*"):
+        link.unlink()
+
+    # Wine's null display driver: windows exist but are never drawn.
+    result = wine("reg", "add", r"HKCU\Software\Wine\Drivers", "/v", "Graphics", "/d", "null", "/f")
+    if result.returncode != 0:
+        raise CompileError("couldn't configure the prefix:\n" + result.stdout)
+
+    result = wine(CSC, "/nologo", "/target:library", "/r:System.Windows.Forms.dll",
+                  "/r:System.Drawing.dll", "/out:" + win_path(EDITOR / "NxHook.dll"),
+                  win_path(HOOK_SOURCE))
+    if result.returncode != 0 or not (EDITOR / "NxHook.dll").exists():
+        raise CompileError("couldn't build the agent:\n" + result.stdout)
+    stop_wine()
+    STAMP.write_text(setup_stamp())
+    log("setup done")
+
+
+# ---- talking to the agent -------------------------------------------------
+
+class Editor:
+    """The headless editor: started here, or left running by an earlier compile."""
+
+    def __init__(self):
+        self.process = None  # set when this run started the editor
+
+    def start(self, project=None):
+        stop_wine()  # nothing left over from an interrupted run
+        shutil.rmtree(HOOK, ignore_errors=True)
+        HOOK.mkdir(parents=True)
+        env = wine_env({
+            "APPDOMAIN_MANAGER_ASM": "NxHook, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null",
+            "APPDOMAIN_MANAGER_TYPE": "NxHook",
+            "NXHOOK_DIR": win_path(HOOK),
+            "NXHOOK_IDLE_EXIT": str(IDLE),
+        })
+        command = ["wine", EDITOR_EXE] + ([win_path(project)] if project else [])
+        # Its own session: it outlives this run, and a Ctrl-C here doesn't reach it.
+        self.process = subprocess.Popen(
+            command, cwd=EDITOR, env=env, stdin=subprocess.DEVNULL,
+            stdout=open(EDITOR_LOG, "wb"), stderr=subprocess.STDOUT, start_new_session=True)
+
+    def is_running(self):
+        """Is an editor from an earlier run there, answering, with nothing open on top of it?"""
+        if not (HOOK / "alive").exists():
+            return False
+        if not (self.ask("ping", 3) or "").startswith("pong"):
+            return False
+        forms = self.ask("forms", 5) or ""
+        return ("HMIFORM.main " in forms and "MessageForm " not in forms
+                and "HMIFORM.output " not in forms and not (self.ask("dialogs", 5) or "").strip())
+
+    def ask(self, command, timeout=30):
+        """Send one command to the agent and return its answer."""
+        out = HOOK / "out.txt"
+        out.unlink(missing_ok=True)
+        tmp = HOOK / "cmd.tmp"
+        tmp.write_text(command, encoding="utf-8")
+        tmp.rename(HOOK / "cmd.txt")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if out.exists():
+                return out.read_text(encoding="utf-8")
+            if self.process is not None and self.process.poll() is not None:
+                raise CompileError("the editor exited unexpectedly (see %s)" % EDITOR_LOG)
+            time.sleep(0.02)
+        (HOOK / "cmd.txt").unlink(missing_ok=True)
+        return None
+
+    def must(self, command, timeout=30):
+        answer = self.ask(command, timeout)
+        if answer is None:
+            raise CompileError("the editor didn't answer %r" % command)
+        if answer.startswith("ERROR"):
+            raise CompileError("%r failed: %s" % (command, answer.strip()))
+        return answer
+
+    def forms(self):
+        return self.ask("forms", 10) or ""
+
+    def message_form(self):
+        """What the editor's own message box says, or "" if none is open.
+
+        The words are in a RichTextBox named `textmessage` (the box draws them
+        itself, so the control is hidden); `label1` in the title bar only says
+        "Nextion Editor". The title is kept when it says something else, or
+        when there is nothing but the title."""
+        if "MessageForm " not in self.forms():
+            return ""
+
+        def text(name):
+            answer = self.ask("text MessageForm/" + name, 10) or ""
+            return "" if answer.startswith("ERROR") else " ".join(answer.split())
+        title = text("label1")
+        words = text("textmessage") or text("messagetext")
+        if not words:
+            return title or "(a message box with no text)"
+        return words if title in ("", "Nextion Editor", words) else "%s: %s" % (title, words)
+
+    def fail_on_dialog(self, doing):
+        """Stop if the editor is showing a message instead of getting on."""
+        # System dialogs, one "dialog: TITLE" block each; the Open dialog isn't a message.
+        blocks = re.split(r"(?m)^(?=dialog:)", self.ask("dialogs", 10) or "")
+        message = "".join(b for b in blocks if "File name:" not in b).strip()
+        # The editor's own message box, e.g. "Version mismatch" for a project
+        # file it can't read, "Width can not be less than 2" for a component
+        # it won't load.
+        message = self.message_form() or message
+        if message:
+            raise ProjectError("the editor showed a message while %s:\n%s" % (doing, message))
+
+    def wait_for(self, what, timeout, check, doing):
+        start = time.monotonic()
+        dialog_check = start + 1
+        while True:
+            result = check()
+            if result:
+                return result
+            now = time.monotonic()
+            if now - start > timeout:
+                raise CompileError("timed out %s (waiting for %s)" % (doing, what))
+            if now >= dialog_check:
+                self.fail_on_dialog(doing)
+                dialog_check = time.monotonic() + 1
+            time.sleep(0.1)
+
+    def close(self):
+        if (HOOK / "alive").exists() and (self.process is None or self.process.poll() is None):
+            try:
+                self.ask("close main", 10)
+                if self.process is not None:
+                    self.process.wait(15)
+            except (CompileError, subprocess.TimeoutExpired):
+                pass
+        stop_wine()
+        if self.process is not None and self.process.poll() is None:
+            self.process.kill()
+        (HOOK / "alive").unlink(missing_ok=True)
+
+
+# ---- compile --------------------------------------------------------------
+
+def work_folder():
+    """Where the editor puts what it builds."""
+    work = PREFIX / "drive_c/users" / os.environ.get("USER", "") / "AppData/Roaming/Nextion Editor/work"
+    if not work.parent.is_dir():
+        candidates = list((PREFIX / "drive_c/users").glob("*/AppData/Roaming/Nextion Editor"))
+        if not candidates:
+            raise CompileError("no Nextion Editor settings folder in the cloned prefix")
+        work = candidates[0] / "work"
+    return work
+
+
+def warm_up():
+    """Start the editor, with no project, so that the next compile doesn't have to."""
+    editor = Editor()
+    if editor.is_running():
+        log("the editor is already running")
+        return
+    log("starting Nextion Editor (no window) ...")
+    try:
+        editor.start()
+        editor.wait_for("the editor to start", START_TIMEOUT,
+                        lambda: "HMIFORM.main " in editor.forms(), "starting the editor")
+    except BaseException:
+        editor.close()
+        raise
+    log("the editor is running; it closes after %d min without a compile" % (IDLE // 60))
+
+
+def compile_project(source, target):
+    started = time.monotonic()
+    editor = Editor()
+    if editor.is_running():
+        try:
+            build(editor, source, target, reuse=True)
+        except ProjectError:
+            raise
+        except CompileError as e:
+            log("the running editor failed (%s); trying again with a fresh one ..." % str(e).splitlines()[0])
+            build(Editor(), source, target, reuse=False)
+    else:
+        build(editor, source, target, reuse=False)
+    log("wrote %s (%d bytes) in %.0f s" % (target, target.stat().st_size, time.monotonic() - started))
+
+
+def build(editor, source, target, reuse):
+    """Compile in `editor`: one that is already running (reuse), or started here."""
+    shutil.rmtree(JOB, ignore_errors=True)
+    JOB.mkdir(parents=True)
+    # A new name every time: the .tft is named after the project, so an older
+    # compile's output can't be taken for this one's.
+    name = "job%d" % (time.time_ns() // 1000000)
+    project = JOB / (name + ".HMI")
+    shutil.copyfile(source, project)
+    work = work_folder()
+    keep = False
+    try:
+        if reuse:
+            log("opening the project in the running editor ...")
+            for old in work.glob("*/output/*.tft"):
+                old.unlink()
+            editor.must("clickasync " + OPEN_ITEM)
+            deadline = time.monotonic() + 30
+            while "File name:" not in (editor.ask("dialogs", 10) or ""):
+                if time.monotonic() > deadline:
+                    raise CompileError("the editor's Open dialog didn't appear")
+                time.sleep(0.1)
+            editor.must("dialogfile " + win_path(project))
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+            work.mkdir()
+            log("starting Nextion Editor (no window) ...")
+            editor.start(project)
+
+        def project_open():
+            return any(line.startswith("HMIFORM.main ") and project.name in line
+                       for line in editor.forms().splitlines())
+        editor.wait_for("the project to open", START_TIMEOUT, project_open, "opening the project")
+
+        log("compiling ...")
+        editor.must("set main/textbianyi Text -")  # not the report of the compile before
+        editor.must("click main/tbianyi")
+
+        def compile_finished():
+            text = editor.ask("text main/textbianyi", 10) or ""
+            return text if re.search(r"\d+ Errors?, *\d+ Warnings?", text) else None
+        report = editor.wait_for("the compile to finish", COMPILE_TIMEOUT, compile_finished, "compiling")
+        report = report.replace("\r", "").strip()
+        print(report, flush=True)
+        if "Compile Successful" not in report:
+            keep = True  # the editor is fine, the project isn't
+            raise ProjectError("the editor reported a failed compile")
+
+        # File > "TFT file output" opens a small dialog whose Output button
+        # writes the .tft into the editor's work folder, then closes it.
+        editor.must("clickasync main/TFT file output")
+        editor.wait_for("the output dialog", 30, lambda: "HMIFORM.output " in editor.forms(),
+                        "opening the TFT output dialog")
+        editor.must("click output/buttonX2")
+
+        expected = re.search(r"File Size: *([\d,]+)", report)
+        expected = int(expected.group(1).replace(",", "")) if expected else None
+
+        def tft_written():
+            files = list(work.glob("*/output/%s.tft" % name))
+            if files and (expected is None or files[0].stat().st_size == expected):
+                return files[0]
+            return None
+        tft = editor.wait_for("the .tft file", OUTPUT_TIMEOUT, tft_written, "writing the .tft")
+        if expected is None:
+            time.sleep(2)  # no size to check against; let the write finish
+        partial = target.with_name(target.name + ".partial")
+        shutil.copyfile(tft, partial)
+        partial.replace(target)
+        if IDLE > 0:
+            editor.wait_for("the output dialog to close", 30,
+                            lambda: "HMIFORM.output " not in (editor.ask("forms", 10) or "HMIFORM.output "),
+                            "closing the TFT output dialog")
+            keep = True
+    finally:
+        if not (keep and IDLE > 0):
+            editor.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("source", nargs="?", metavar="IN.HMI")
+    parser.add_argument("target", nargs="?", metavar="OUT.tft")
+    parser.add_argument("--warm", action="store_true",
+                        help="start the editor now, so that the next compile is quick")
+    parser.add_argument("--stop", action="store_true", help="close the editor")
+    parser.add_argument("--setup", action="store_true",
+                        help="recreate the private environment (after reinstalling Wine or the editor)")
+    args = parser.parse_args()
+    if not (args.setup or args.warm or args.stop) and not (args.source and args.target):
+        parser.error("give IN.HMI and OUT.tft, or --warm, --stop or --setup")
+
+    HOME.mkdir(parents=True, exist_ok=True)
+    lock = open(HOME / "lock", "w")
+    # One compile at a time per environment: wait for our turn.
+    waited = 0
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if waited == 0:
+                log("another compile is using this editor environment; waiting for it to finish ...")
+            if waited >= LOCK_WAIT:
+                log("nextion-compile: gave up waiting after %d s for the other compile" % LOCK_WAIT)
+                return 1
+            time.sleep(1)
+            waited += 1
+    try:
+        if args.stop:
+            if PREFIX.is_dir():
+                Editor().close()
+            return 0
+        if args.setup or not is_set_up():
+            setup()
+        if args.warm and IDLE > 0:
+            warm_up()
+        if args.source:
+            source = Path(args.source).resolve()
+            target = Path(args.target).resolve()
+            if not source.is_file():
+                raise CompileError("%s not found" % source)
+            if not target.parent.is_dir():
+                raise CompileError("%s is not a folder" % target.parent)
+            compile_project(source, target)
+    except CompileError as e:
+        log("nextion-compile: %s" % e)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

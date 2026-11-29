@@ -1,0 +1,473 @@
+{
+ "available": true,
+ "root": "src",
+ "pages": [
+  {
+   "name": "MAIN_PAGE",
+   "value": 0,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 23
+   }
+  },
+  {
+   "name": "PERF1_PAGE",
+   "value": 1,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 24
+   }
+  },
+  {
+   "name": "PERF2_PAGE",
+   "value": 2,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 25
+   }
+  },
+  {
+   "name": "TAP_PAGE",
+   "value": 3,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 26
+   }
+  }
+ ],
+ "touches": [
+  {
+   "name": "EDIT",
+   "value": 3,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 37
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "COPY",
+   "value": 4,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 38
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "PASTE",
+   "value": 5,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 39
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "BANK_UP",
+   "value": 6,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 40
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 73
+    }
+   ],
+   "pages": [
+    "MAIN_PAGE"
+   ]
+  },
+  {
+   "name": "BANK_DOWN",
+   "value": 7,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 41
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 79
+    }
+   ],
+   "pages": [
+    "MAIN_PAGE"
+   ]
+  },
+  {
+   "name": "PAGE_LEFT",
+   "value": 8,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 42
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 84
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "PAGE_RIGHT",
+   "value": 9,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 43
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 89
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "SETTINGS",
+   "value": 10,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 44
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "P0",
+   "value": 21,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 45
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "P1",
+   "value": 22,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 46
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "P2",
+   "value": 23,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 47
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "P3",
+   "value": 24,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 48
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "P4",
+   "value": 25,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 49
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "P5",
+   "value": 26,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 50
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "P6",
+   "value": 27,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 51
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "P7",
+   "value": 28,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 52
+   },
+   "handledAt": [],
+   "pages": []
+  },
+  {
+   "name": "L0",
+   "value": 11,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 53
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 97
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "L1",
+   "value": 12,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 54
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 103
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "L2",
+   "value": 13,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 55
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 109
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "L3",
+   "value": 14,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 56
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 115
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "L4",
+   "value": 15,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 57
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 121
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "L5",
+   "value": 17,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 58
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 127
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "L6",
+   "value": 18,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 59
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 133
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "L7",
+   "value": 19,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 60
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 139
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "L8",
+   "value": 20,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 61
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 145
+    }
+   ],
+   "pages": []
+  },
+  {
+   "name": "TAP_BTN",
+   "value": 36,
+   "at": {
+    "file": "nextion_main.h",
+    "line": 62
+   },
+   "handledAt": [
+    {
+     "file": "nextion_main.cpp",
+     "line": 94
+    }
+   ],
+   "pages": []
+  }
+ ],
+ "commands": [
+  {
+   "at": {
+    "file": "rack.cpp",
+    "line": 8
+   },
+   "format": "r%d.picc=%d",
+   "kind": "set",
+   "args": "index, toggled ? 3 : 2",
+   "target": "r%d",
+   "attribute": "picc"
+  },
+  {
+   "at": {
+    "file": "tap.cpp",
+    "line": 34
+   },
+   "format": "pInf2.txt=\"%d\"",
+   "kind": "set",
+   "args": "tapValue",
+   "target": "pInf2",
+   "attribute": "txt"
+  },
+  {
+   "at": {
+    "file": "tap.cpp",
+    "line": 35
+   },
+   "format": "tap_timer.tim=%d",
+   "kind": "set",
+   "args": "tapValue",
+   "target": "tap_timer",
+   "attribute": "tim"
+  },
+  {
+   "at": {
+    "file": "ui.cpp",
+    "line": 27
+   },
+   "format": "loop%d.txt=\"%s\"",
+   "kind": "set",
+   "args": "i, currentBank.presets[i].presetName",
+   "target": "loop%d",
+   "attribute": "txt"
+  },
+  {
+   "at": {
+    "file": "ui.cpp",
+    "line": 29
+   },
+   "format": "pInf0.txt=\"Bank %d\"",
+   "kind": "set",
+   "args": "currentBank.index",
+   "target": "pInf0",
+   "attribute": "txt"
+  },
+  {
+   "at": {
+    "file": "ui.cpp",
+    "line": 30
+   },
+   "format": "pInf1.txt=\"%s\"",
+   "kind": "set",
+   "args": "currentBank.name",
+   "target": "pInf1",
+   "attribute": "txt"
+  },
+  {
+   "at": {
+    "file": "ui.cpp",
+    "line": 38
+   },
+   "format": "loop%d.txt=\"%s\"",
+   "kind": "set",
+   "args": "i, loopNames[i]",
+   "target": "loop%d",
+   "attribute": "txt"
+  },
+  {
+   "at": {
+    "file": "ui.cpp",
+    "line": 45
+   },
+   "format": "page %d",
+   "kind": "page",
+   "args": "page"
+  },
+  {
+   "at": {
+    "file": "ui.cpp",
+    "line": 62
+   },
+   "format": "blink.val=%d",
+   "kind": "set",
+   "args": "nextionBlinks[nextionPage]",
+   "target": "blink",
+   "attribute": "val"
+  }
+ ]
+}

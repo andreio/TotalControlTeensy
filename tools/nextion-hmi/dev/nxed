@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""
+Drive a headless Nextion Editor by hand, for format research and experiments.
+
+  nxed start FILE.HMI        start the editor (no window) on FILE; it edits FILE in place
+  nxed ask COMMAND...        send one command to the in-editor agent, print the answer
+  nxed stop                  close the editor
+
+It uses its own private editor environment, separate from nextion-compile's,
+so it can run while compiles happen. Set NEXTION_COMPILE_HOME to give each
+concurrent user (for example each agent) its own environment; the first start
+in a new home takes about a minute to set up.
+
+Agent commands (the full list is at the top of ../compile/NxHook.cs):
+  forms                      open forms
+  dump [filter]              the tree of controls and toolbar/menu items
+  kids PATH                  a control's child controls, as #0, #1, ...
+  click PATH                 raise a control's or item's click
+  text PATH                  a control's Text
+  members PATH [filter]      public members of a control or item, with values
+  get PATH [EXPR]            a public property or field (Items.Count, Rows[2].Cells[1].Value)
+  set PATH EXPR VALUE        set one (Text, SelectedTabIndex, ...)
+  call PATH METHOD [A|B..]   call a public method
+  mouse PATH ACTION X Y      post a mouse click, dblclick, rclick, down, up, move or drag
+  key PATH VK                post a key press
+  grid PATH / cell PATH ROW COL VALUE / cellclick PATH ROW COL / combo PATH INDEX
+                             read and edit a DataGridView; pick a combo box item
+  shot FILE.png[|FORM]       render a form to a picture (the only screenshot that works)
+  shotc FILE.png|PATH        render one control
+  saveimg FILE.png|PATH|EXPR save an Image held by a public member
+  dialogs / press BUTTON     system message boxes
+  dialogfile TEXT            type a file name into a system Open/Save dialog and confirm
+PATH is a Name (or Text), optionally nested: "main/tsave", "comcodeadmin1/bar1/buttonItem1";
+"#N" is the N-th child control; PATH@EXPR goes on through public members
+("TFTEDIT0@allobjedits[3]").
+File arguments for the editor (shot, dialogfile) are Windows paths: Z: + the macOS path with
+backslashes.
+
+Never point FILE at a project you care about: the editor saves into it.
+"""
+import importlib.machinery
+import importlib.util
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+os.environ.setdefault("NEXTION_COMPILE_HOME", "~/.local/share/nextion-compile-dev")
+
+
+def load_compiler():
+    loader = importlib.machinery.SourceFileLoader("nextion_compile", str(HERE.parent / "nextion-compile"))
+    spec = importlib.util.spec_from_loader("nextion_compile", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+nc = load_compiler()
+HOOK = nc.HOME / "dev-hook"
+
+
+def ask(command, timeout=40):
+    out = HOOK / "out.txt"
+    out.unlink(missing_ok=True)
+    tmp = HOOK / "cmd.tmp"
+    tmp.write_text(command, encoding="utf-8")
+    tmp.rename(HOOK / "cmd.txt")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if out.exists():
+            try:
+                return out.read_text(encoding="utf-8")
+            except OSError:
+                pass
+        time.sleep(0.05)
+    (HOOK / "cmd.txt").unlink(missing_ok=True)
+    return None
+
+
+def start(path):
+    path = Path(path).resolve()
+    if not path.is_file():
+        sys.exit("%s not found" % path)
+    forbidden = [Path.home() / "Documents", Path.home() / "Downloads", Path.home() / "Desktop"]
+    if any(folder in path.parents for folder in forbidden):
+        sys.exit("refusing to open a file in %s: the editor would save into it" % path.parent)
+    if not nc.is_set_up():
+        nc.setup()
+    nc.stop_wine()
+    HOOK.mkdir(parents=True, exist_ok=True)
+    for leftover in HOOK.glob("*"):
+        leftover.unlink()
+    env = nc.wine_env({
+        "APPDOMAIN_MANAGER_ASM": "NxHook, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null",
+        "APPDOMAIN_MANAGER_TYPE": "NxHook",
+        "NXHOOK_DIR": nc.win_path(HOOK),
+    })
+    log = open(nc.HOME / "dev-editor.log", "wb")
+    subprocess.Popen(["wine", nc.EDITOR_EXE, nc.win_path(path)], cwd=nc.EDITOR, env=env,
+                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                     start_new_session=True)
+    deadline = time.monotonic() + 240
+    while time.monotonic() < deadline:
+        forms = ask("forms", 5) or ""
+        if any(line.startswith("HMIFORM.main ") and path.name in line for line in forms.splitlines()):
+            time.sleep(4)  # let the editor finish loading panels
+            print("editor ready on %s (home %s)" % (path, nc.HOME))
+            return 0
+        if "MessageForm " in forms:
+            # The words are in `textmessage`; `label1` is the title bar ("Nextion Editor").
+            parts = [(ask("text MessageForm/" + n, 5) or "").strip() for n in ("textmessage", "label1")]
+            message = next((p for p in parts if p and not p.startswith("ERROR")), "(no text)")
+            print("the editor showed a message instead of opening the project: %s" % message)
+            return 1
+        time.sleep(1)
+    print("timed out waiting for the editor; see %s" % (nc.HOME / "dev-editor.log"))
+    return 1
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    if args[0] == "start" and len(args) == 2:
+        return start(args[1])
+    if args[0] == "ask" and len(args) >= 2:
+        answer = ask(" ".join(args[1:]))
+        if answer is None:
+            print("no answer (is the editor running? is its UI thread busy in a dialog?)", file=sys.stderr)
+            return 1
+        print(answer)
+        return 0
+    if args[0] == "stop":
+        ask("close main", 5)
+        time.sleep(2)
+        nc.stop_wine()
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

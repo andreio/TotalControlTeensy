@@ -1,0 +1,1028 @@
+#!/usr/bin/env python3
+"""
+Local server behind the Display pane of the Total Control web editor.
+
+  hmi-server [--port 8377] [--firmware DIR]
+
+The pane opens the project with the browser's file picker and sends the file
+here. This server keeps a private working copy, turns it into a model the
+pane can edit, applies the pane's changes, compiles the copy and uploads the
+result. The browser writes saved versions back to the file you opened, so
+this server never needs access to your folders.
+
+It listens on 127.0.0.1 only and answers only pages served from localhost.
+
+  GET  /api/status                      what this server can do
+  GET  /api/catalog?session=S           component types and page templates that can be added
+  POST /api/open?name=N    (file bytes) start a session -> the project as JSON
+  GET  /api/picture?session=S&id=N      a picture, as imported (PNG, ...)
+  POST /api/save     {session, program, macros, pages}   apply changes to the copy
+  GET  /api/file?session=S              the working copy, to write back to disk
+  POST /api/compile  {session}          start nextion-compile on the copy
+  GET  /api/tft?session=S               the compiled .tft
+  POST /api/upload   {session}          start scripts/nextion_upload.py on it
+  GET  /api/job?id=N                    progress of a compile or upload
+  POST /api/picture, /api/picture/delete, /api/picture/compact,
+       /api/font, /api/font/delete; GET /api/font
+  GET  /api/firmware                    what the controller's sources expect of the display
+  GET  /api/models                      the display models, directions and encodings a project can have
+  POST /api/new      {name, model, direction, encoding}  a new project, as a session
+  POST /api/device   {session, model?, direction?, encoding?, preview?}  change them
+
+The full contract, with the data shapes, is in dev/CONTRACT.md.
+
+The firmware sources are only read. They are looked for in --firmware DIR,
+else in the folder named by NEXTION_FIRMWARE_SRC, else in src/ of the
+repository this file is in.
+
+Opening a project starts the headless editor (nextion-compile --warm, in the
+environment NEXTION_COMPILE_HOME names), so that the first compile is quick;
+NEXTION_HMI_WARM=0 turns that off.
+
+Working copies live in ~/.local/share/nextion-hmi/sessions (cleared when the
+server starts). Before every save the previous version is copied to
+~/.local/share/nextion-hmi/backups/NAME/ (the newest 20 are kept).
+"""
+import argparse
+import base64
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from nextion_hmi import Container, HMIFormatError, Project  # noqa: E402
+from nextion_hmi.code import split_code  # noqa: E402
+from nextion_hmi.page import COMPONENT_TYPES, EVENT_NAMES  # noqa: E402
+from nextion_hmi.project import set_page_name  # noqa: E402
+from nextion_hmi.resources import MEDIA_TYPES  # noqa: E402
+
+# Parts of the library that may be absent in an older checkout; the matching
+# features are then reported as unavailable instead of failing.
+try:
+    from nextion_hmi import catalog  # noqa: E402
+except ImportError:
+    catalog = None
+try:
+    from nextion_hmi import pictures  # noqa: E402
+except ImportError:
+    pictures = None
+try:
+    from nextion_hmi import fonts  # noqa: E402
+except ImportError:
+    fonts = None
+try:
+    from nextion_hmi import firmware  # noqa: E402
+except ImportError:
+    firmware = None
+try:
+    from nextion_hmi.ids import picture_label  # noqa: E402
+    from nextion_hmi.resources import with_file_name  # noqa: E402
+except ImportError:
+    picture_label = with_file_name = None
+
+
+def features():
+    """What this server can do beyond editing values, for /api/status."""
+    structural = (catalog is not None and hasattr(Project, "set_pages")
+                  and hasattr(catalog, "new_component"))
+    return {
+        "structural": structural,
+        "pictures": pictures is not None and hasattr(Project, "add_picture"),
+        "fonts": hasattr(Project, "add_font"),
+        "fontAtlas": fonts is not None,
+        "firmware": firmware is not None,
+        # Deleting a picture leaves a stand-in, so later picture ids stay.
+        "stablePictureIds": hasattr(Project, "free_pictures") and with_file_name is not None,
+        # GET /api/models, POST /api/new and POST /api/device answer.
+        "newProject": device_library() is not None,
+    }
+
+COMPILER = HERE / "nextion-compile"
+UPLOADER = HERE.parent.parent / "scripts" / "nextion_upload.py"
+DATA_HOME = Path(os.environ.get("NEXTION_HMI_HOME", "~/.local/share/nextion-hmi")).expanduser()
+SESSIONS_DIR = DATA_HOME / "sessions"
+BACKUPS_DIR = DATA_HOME / "backups"
+BACKUPS_KEPT = 20
+MAX_UPLOAD = 512 * 1024 * 1024
+FIRMWARE_SRC = None   # --firmware DIR; None: the library's default (see firmware.default_root)
+
+
+class ApiError(Exception):
+    def __init__(self, status, message, **extra):
+        super().__init__(message)
+        self.status = status
+        self.extra = extra   # more fields for the JSON answer
+
+
+# ---- sessions: one opened project each ---------------------------------------
+
+class Session:
+    def __init__(self, name, data):
+        self.id = secrets.token_hex(8)
+        # Only the file's own name is used, never a folder from the request.
+        name = re.sub(r"[^A-Za-z0-9 ._()+-]", "_", os.path.basename(name or "")).strip(" .")
+        if not name.lower().endswith(".hmi"):
+            name = (name or "project") + ".HMI"
+        self.name = name
+        self.folder = SESSIONS_DIR / self.id
+        self.folder.mkdir(parents=True)
+        self.hmi = self.folder / name
+        self.tft = self.hmi.with_suffix(".tft")
+        self.version = 1             # goes up with every save
+        self.compiled_version = None  # the version the .tft was built from
+        self.hmi.write_bytes(data)
+
+    def load(self):
+        try:
+            return Project.load(self.hmi)
+        except HMIFormatError as e:
+            raise ApiError(422, "can't read %s: %s" % (self.name, e)) from None
+
+
+SESSIONS = {}
+
+
+def session_for(session_id):
+    session = SESSIONS.get(session_id)
+    if session is None:
+        # 410: the pane can open the file again and retry.
+        raise ApiError(410, "this project is no longer open on the server; open the file again")
+    return session
+
+
+def open_session(name, data):
+    session = Session(name, data)
+    try:
+        project = session.load()
+    except ApiError:
+        shutil.rmtree(session.folder, ignore_errors=True)
+        raise
+    SESSIONS[session.id] = session
+    warm_compiler()
+    return project_json(session, project)
+
+
+def run_compiler(option, timeout):
+    try:
+        subprocess.run([sys.executable, str(COMPILER), option], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def warm_compiler():
+    """Start the headless editor while the project is being edited: starting it
+    is most of a compile's time. It closes itself when it isn't used.
+    NEXTION_HMI_WARM=0 leaves it alone (for test servers that never compile:
+    the editor would be started in whatever NEXTION_COMPILE_HOME says, which
+    without that variable is the user's own)."""
+    if COMPILER.exists() and os.environ.get("NEXTION_HMI_WARM", "1") != "0":
+        threading.Thread(target=run_compiler, args=("--warm", 600), daemon=True).start()
+
+
+def component_json(component, key=None):
+    attributes = []
+    for name in component.attributes:
+        if component.is_text(name):
+            attributes.append({"name": name, "kind": "text", "value": component.get(name),
+                               "maxLength": component.max_length(name)})
+        else:
+            low, high = component.limits(name)
+            attributes.append({"name": name, "kind": "int", "value": component.get(name),
+                               "min": low, "max": high})
+    return {
+        "key": key,
+        "type": component.type,
+        "typeName": component.type_name,
+        "attributes": attributes,
+        "events": [{"section": section, "label": EVENT_NAMES.get(section, section),
+                    "code": "\n".join(lines)}
+                   for section, lines in component.events.items()],
+    }
+
+
+def project_json(session, project):
+    order = project.page_order()
+    names = [n for n in order if n in project.pages] + [n for n in project.pages if n not in order]
+    pages = [{"key": name, "entry": name, "name": project.pages[name].name,
+              "components": [component_json(c, "%s#%d" % (name, i))
+                             for i, c in enumerate(project.pages[name].components)]}
+             for name in names]
+    first = project.pages[names[0]].components[0] if names else None
+    return {
+        "session": session.id,
+        "name": session.name,
+        "version": session.version,
+        "model": project.model_name,
+        "editorVersion": project.editor_version,
+        "width": first.get("w") if first else 0,
+        "height": first.get("h") if first else 0,
+        "pages": pages,
+        "program": (project.startup_script or "").replace("\r\n", "\n"),
+        # Macros need a project saved by editor 1.68.2 or later.
+        "macros": None if project.container.find("comcode.sn") is None else
+                  [{"name": name, "code": code} for name, code in project.macros()],
+        "pictures": [picture_json(p) for p in project.pictures()],
+        "fonts": project.fonts(),
+        "unparsedPages": project.unparsed_pages,
+        "componentTypes": {str(k): v for k, v in COMPONENT_TYPES.items()},
+    }
+
+
+def picture_json(picture):
+    out = {"id": picture["id"], "entry": picture["entry"], "extension": picture["extension"],
+           "width": picture["width"], "height": picture["height"],
+           "available": picture["data"] is not None,
+           "free": bool(picture.get("free"))}
+    if picture.get("file_name"):
+        out["fileName"] = picture["file_name"]
+    return out
+
+
+def apply_component(component, new, label, changes, errors):
+    """Make one component's attribute values and event code match `new`."""
+    moved = False
+    # Maximum lengths first, so a longer text fits when it is set after them.
+    ordered = sorted(new.get("attributes", []),
+                     key=lambda a: not str(a.get("name", "")).endswith(("_maxl", "_m")))
+    for attribute in ordered:
+        name, value = attribute.get("name"), attribute.get("value")
+        if name in ("type", "id", "endx", "endy"):
+            continue  # fixed, or derived by the server
+        if name not in component.attributes:
+            errors.append("%s has no attribute %s" % (label, name))
+            continue
+        if component.get(name) == value:
+            continue
+        try:
+            component.set(name, value)
+        except (TypeError, ValueError) as e:
+            errors.append("%s.%s: %s" % (label, name, e))
+            continue
+        moved = moved or name in ("x", "y", "w", "h")
+        changes.append("%s.%s" % (label, name))
+    if moved and "endx" in component.attributes and "endy" in component.attributes:
+        try:
+            component.move()
+        except ValueError as e:
+            errors.append("%s: %s" % (label, e))
+    for event in new.get("events", []):
+        section, code = event.get("section"), event.get("code", "")
+        if section not in component.events:
+            errors.append("%s has no event %s" % (label, section))
+        elif component.event_code(section) != "\n".join(split_code(code)):
+            component.set_event_code(section, code)
+            changes.append("%s.%s" % (label, section))
+
+
+def check_name(name, what, seen, errors):
+    try:
+        size = len(name.encode("latin-1"))
+    except (UnicodeEncodeError, AttributeError):
+        errors.append("%s name %r has unsupported characters" % (what, name))
+        return
+    if not 0 < size <= 14:
+        errors.append("%s name %r must be 1 to 14 characters" % (what, name))
+    elif name in seen:
+        errors.append("two %ss are called %r" % (what, name))
+    seen.add(name)
+
+
+def json_name(component_json_):
+    for attribute in component_json_.get("attributes", []):
+        if attribute.get("name") == "objname":
+            return attribute.get("value")
+    return None
+
+
+def apply_positional(project, body, changes, errors):
+    """Older panes: components are matched to the file by position."""
+    for page_json in body.get("pages", []):
+        page = project.pages.get(page_json.get("entry"))
+        components = page_json.get("components", [])
+        if page is None or len(components) != len(page.components):
+            raise ApiError(409, "page %s no longer matches the file; reload the project"
+                           % page_json.get("entry"))
+        for component, new in zip(page.components, components):
+            apply_component(component, new, "%s.%s" % (page.name, component.name), changes, errors)
+
+
+def apply_structure(project, body, changes, errors, warnings, id_changes):
+    """Make the project's pages and components be exactly the document's:
+    the order given, items with a null key created, items not listed deleted."""
+    def need_structure():
+        if not features()["structural"]:
+            raise ApiError(501, "this server can't add or remove pages and components yet")
+
+    wanted = []
+    page_names = set()
+    used_pages = set()
+    old_order = project.page_order()
+    for page_index, page_json in enumerate(body.get("pages", [])):
+        key, name = page_json.get("key"), page_json.get("name")
+        check_name(name, "page", page_names, errors)
+        components = page_json.get("components")
+        if key is None:
+            need_structure()
+            try:
+                # Brings in the fonts a keyboard page needs, as the editor does.
+                page = catalog.new_page_for(project, page_json.get("template") or "blank", name or "page")
+            except KeyError:
+                raise ApiError(400, "unknown page template %r" % page_json.get("template")) from None
+            except ValueError as e:
+                raise ApiError(400, str(e)) from None
+            existing = {}
+            changes.append("new page %s" % name)
+        else:
+            page = project.pages.get(key)
+            if page is None or key in used_pages:
+                raise ApiError(409, "page %s no longer matches the file; reload the project" % key)
+            used_pages.add(key)
+            existing = {"%s#%d" % (key, i): c for i, c in enumerate(page.components)}
+            if old_order.index(key) != page_index:
+                id_changes.append({"page": name, "component": None,
+                                   "from": old_order.index(key), "to": page_index})
+        wanted.append(page)
+        if components is None:
+            continue  # a system page taken as it is, or an untouched page
+        if not components:
+            errors.append("page %s has lost its own component" % name)
+            continue
+        result = []
+        names = set()
+        for index, new in enumerate(components):
+            component_key = new.get("key")
+            label = "%s.%s" % (name, json_name(new))
+            if index == 0:
+                component = page.components[0]
+                if component_key not in (None, "%s#0" % key):
+                    errors.append("the first component of page %s must be the page itself" % name)
+            elif component_key is not None:
+                component = existing.pop(component_key, None)
+                if component is None or component_key.endswith("#0"):
+                    raise ApiError(409, "%s no longer matches the file; reload the project" % label)
+                if int(component_key.rsplit("#", 1)[1]) != index:
+                    id_changes.append({"page": name, "component": json_name(new),
+                                       "from": int(component_key.rsplit("#", 1)[1]), "to": index})
+            else:
+                need_structure()
+                try:
+                    component = catalog.new_component(int(new.get("type", -1)), json_name(new) or "")
+                except (KeyError, ValueError, TypeError):
+                    errors.append("%s: unknown component type %r" % (label, new.get("type")))
+                    continue
+                changes.append("new %s" % label)
+            before = len(changes)
+            apply_component(component, new, label, changes, errors)
+            if index == 0 and len(changes) > before and component.name != page.name:
+                pass  # renamed below, together with the page header
+            check_name(component.name, "component", names, errors)
+            result.append(component)
+        if len(result) != len(page.components) or any(a is not b for a, b in zip(result, page.components)):
+            need_structure()
+            if key is not None:
+                changes.append("components of %s" % name)
+            page.components[:] = result
+            try:
+                page.renumber()
+            except ValueError as e:
+                errors.append("page %s: %s" % (name, e))
+        if page.name != name and name:
+            # A page's name lives in its header and in its own component.
+            try:
+                if key is not None:
+                    # Code is never rewritten; say where the old name is used.
+                    warnings.extend("%s still names page %s" % (user, page.name)
+                                    for user in project.references("page", page.name))
+                set_page_name(page, name)
+                changes.append("page name %s" % name)
+            except (ValueError, UnicodeEncodeError) as e:
+                errors.append("page %s: %s" % (name, e))
+    if errors:
+        return
+    current = [project.pages[n] for n in project.page_order() if n in project.pages]
+    if len(wanted) != len(current) or any(a is not b for a, b in zip(wanted, current)):
+        if not wanted:
+            raise ApiError(400, "a project needs at least one page")
+        need_structure()
+        try:
+            project.set_pages(wanted)
+        except ValueError as e:
+            raise ApiError(400, str(e)) from None
+        changes.append("pages")
+
+
+def apply_changes(project, body, warnings, id_changes):
+    """Apply the editor's document to `project`. Returns a list of what changed."""
+    changes = []
+    errors = []
+    pages = body.get("pages", [])
+    if any("key" in page for page in pages):
+        apply_structure(project, body, changes, errors, warnings, id_changes)
+        if id_changes and not errors and not body.get("allowIdChanges"):
+            # The display and anything talking to it (touch events, firmware
+            # tables) know pages and components only by id, which is their
+            # position. Never move a surviving item's id without being told to.
+            raise ApiError(409, "this save would change the ids of %d existing pages or components"
+                           % len(id_changes), idChanges=id_changes)
+    else:
+        apply_positional(project, body, changes, errors)
+    program = body.get("program")
+    if program is not None and project.startup_script is not None:
+        if project.startup_script.replace("\r\n", "\n") != program.replace("\r\n", "\n"):
+            try:
+                project.startup_script = program
+                changes.append("Program.s")
+            except UnicodeEncodeError:
+                errors.append("Program.s: only Latin-1 characters are supported")
+    macros = body.get("macros")
+    if macros is not None:
+        wanted = [(str(m.get("name", "")), str(m.get("code", ""))) for m in macros]
+        current = project.macros()
+        try:
+            project.set_macros(wanted)
+        except (ValueError, HMIFormatError) as e:
+            errors.append("macros: %s" % e)
+        else:
+            if project.macros() != current:
+                changes.append("macros")
+    if not errors and hasattr(project, "size_problems"):
+        # Nextion Editor does not open a project with a component less than 2
+        # pixels wide or high, so such a save could never be compiled.
+        errors.extend("%s is %s" % problem for problem in project.size_problems())
+    if errors:
+        raise ApiError(400, "\n".join(errors))
+    return changes
+
+
+def back_up(session):
+    folder = BACKUPS_DIR / session.hmi.stem
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / ("%s-%s.HMI" % (session.hmi.stem, time.strftime("%Y%m%d-%H%M%S")))
+    shutil.copyfile(session.hmi, target)
+    backups = sorted(folder.glob("*.HMI"))
+    for old in backups[:-BACKUPS_KEPT]:
+        old.unlink()
+    return target
+
+
+def commit(session, project):
+    """Write a changed project over the session's working copy."""
+    data = project.to_bytes()
+    backup = back_up(session)
+    temporary = session.folder / "saving"
+    temporary.write_bytes(data)
+    os.replace(temporary, session.hmi)
+    session.version += 1
+    return backup
+
+
+def save(body):
+    session = session_for(body.get("session"))
+    project = session.load()
+    warnings = []
+    id_changes = []
+    changes = apply_changes(project, body, warnings, id_changes)
+    backup = None
+    if changes:
+        backup = commit(session, project)
+        project = session.load()
+        print("%s: %d changes (previous version in %s)" % (session.name, len(changes), backup))
+    return {"changes": changes, "warnings": warnings, "idChanges": id_changes,
+            "backup": str(backup) if backup else None,
+            "project": project_json(session, project)}
+
+
+# ---- pictures and fonts -------------------------------------------------------
+
+def need(feature):
+    if not features()[feature]:
+        raise ApiError(501, "this server doesn't support %s yet" % feature)
+
+
+def decoded(body, field):
+    try:
+        return base64.b64decode(body.get(field) or "", validate=True)
+    except ValueError:
+        raise ApiError(400, "%s is not valid base64" % field) from None
+
+
+def resource_change(body, change):
+    """Run `change(project)` on the session's project, write it, answer with the project."""
+    session = session_for(body.get("session"))
+    project = session.load()
+    try:
+        extra = change(project) or {}
+    except (ValueError, IndexError, KeyError, HMIFormatError) as e:
+        raise ApiError(400, str(e)) from None
+    commit(session, project)
+    return {"project": project_json(session, session.load()), **extra}
+
+
+def set_picture(body):
+    need("pictures")
+    width, height = int(body.get("width", 0)), int(body.get("height", 0))
+    rgba = decoded(body, "rgba")
+    if width <= 0 or height <= 0 or len(rgba) != width * height * 4:
+        raise ApiError(400, "the picture's pixels don't match its size")
+    name = str(body.get("fileName") or "picture.png")
+    file = decoded(body, "file")
+    if with_file_name is not None:
+        file = with_file_name(file, name)   # a PNG then carries its name: the listing's fileName
+
+    def change(project):
+        # The Basic and Enhanced series store pictures uncompressed.
+        raw = getattr(project, "picture_format", lambda: None)() == "raw"
+        i_data, is_data = pictures.encode_picture(width, height, rgba, name, file, raw=raw)
+        if body.get("id") is None:
+            if body.get("reuseFree") and features()["stablePictureIds"]:
+                return {"id": project.add_picture(i_data, is_data, reuse_free=True)}
+            return {"id": project.add_picture(i_data, is_data)}
+        project.replace_picture(int(body["id"]), i_data, is_data)
+        return {"id": int(body["id"])}
+    return resource_change(body, change)
+
+
+def compact_pictures(body):
+    """Take the free picture ids out. That moves the pictures after them, so
+    it needs the same consent as a save that moves component ids."""
+    need("pictures")
+    if not features()["stablePictureIds"]:
+        raise ApiError(501, "this server doesn't keep picture ids free")
+    session = session_for(body.get("session"))
+    if not session.load().free_pictures():
+        return {"project": project_json(session, session.load()), "idChanges": [], "warnings": []}
+
+    def change(project):
+        labels = {p["id"]: picture_label({"name": p["file_name"], "width": p["width"],
+                                          "height": p["height"]}) for p in project.pictures()}
+        moves, warnings = project.compact_pictures()
+        id_changes = [{"picture": labels[old], "from": old, "to": new} for old, new in moves]
+        if id_changes and not body.get("allowIdChanges"):
+            raise ApiError(409, "this would change the ids of %d existing pictures" % len(id_changes),
+                           idChanges=id_changes)
+        return {"idChanges": id_changes, "warnings": warnings}
+    return resource_change(body, change)
+
+
+def firmware_json():
+    if firmware is None:
+        raise ApiError(404, "this server can't read firmware sources")
+    try:
+        return firmware.read_firmware(FIRMWARE_SRC)
+    except (OSError, ValueError, RecursionError) as e:
+        # Never an error for the pane: there is just nothing to show.
+        return {"available": False, "root": str(FIRMWARE_SRC or firmware.default_root()),
+                "pages": [], "touches": [], "commands": [], "error": str(e)}
+
+
+def remove_resource(body, kind):
+    need("pictures" if kind == "picture" else "fonts")
+
+    def change(project):
+        resource_id = int(body.get("id", -1))
+        users = project.references(kind, resource_id)
+        if users and not body.get("force"):
+            raise ApiError(409, "%s %d is still used by: %s" % (kind, resource_id, ", ".join(users)))
+        remove = project.remove_picture if kind == "picture" else project.remove_font
+        return {"warnings": remove(resource_id) or users}
+    return resource_change(body, change)
+
+
+def add_font(body):
+    need("fonts")
+    data = decoded(body, "file")
+    if fonts is not None:
+        try:
+            fonts.load_font(data)
+        except HMIFormatError as e:
+            raise ApiError(422, "not a usable .zi font: %s" % e) from None
+    return resource_change(body, lambda project: {"id": project.add_font(data)})
+
+
+FONT_CACHE = {}
+
+
+def font_atlas(session, font_id, extra=()):
+    """The glyph atlas for one font: Latin by default, plus every character
+    the project's texts use with this font, plus `extra` code points."""
+    need("fontAtlas")
+    key = (session.id, session.version, font_id, tuple(sorted(extra)))
+    if key not in FONT_CACHE:
+        project = session.load()
+        listed = project.fonts()
+        if not 0 <= font_id < len(listed):
+            raise ApiError(404, "no such font")
+        entry = project.container.find(listed[font_id]["entry"])
+        try:
+            font = fonts.load_font(entry.data)
+            wanted = set(range(0x20, 0x250)) | set(extra)
+            for page in project.pages.values():
+                for component in page.components:
+                    if "txt" in component.attributes and "font" in component.attributes \
+                            and component.get("font") == font_id:
+                        raw = component.attributes["txt"]
+                        wanted.update(ord(c) for c in raw.decode("utf-8", "ignore")
+                                      ) if font.encoding == "utf-8" else wanted.update(raw)
+            png, glyphs = font.atlas(wanted)
+        except HMIFormatError as e:
+            raise ApiError(422, "can't decode this font: %s" % e) from None
+        if len(FONT_CACHE) > 64:
+            FONT_CACHE.clear()
+        FONT_CACHE[key] = {"height": font.height, "encoding": font.encoding,
+                           "missingAdvance": font.missing_advance, "codeMask": font.code_mask,
+                           "glyphs": {str(code): glyph for code, glyph in glyphs.items()},
+                           "atlas": "data:image/png;base64," + base64.b64encode(png).decode("ascii")}
+    return FONT_CACHE[key]
+
+
+def catalog_json():
+    if not features()["structural"]:
+        raise ApiError(501, "this server has no component catalog")
+    return {"components": catalog.component_types(), "pages": catalog.page_templates()}
+
+
+# ---- new project and device settings ------------------------------------------
+# dev/CONTRACT.md, "New project and device settings". Self-contained: they use
+# nextion_hmi.device and nextion_hmi.newproject, and of this file only
+# ApiError, session_for, open_session, commit and project_json.
+
+# What each encoding is for, and what typing in the pane does with it. The
+# pane, like this server, keeps text as one character per byte (Latin-1).
+ENCODING_USE = {
+    "ascii": "English letters, digits and punctuation",
+    "iso-8859-1": "Western European letters (\u00e9, \u00f1, \u00fc, \u00e5)",
+    "utf-8": "every script, with fonts made for utf-8",
+    "gb2312": "Simplified Chinese", "big5": "Traditional Chinese", "shift-jis": "Japanese",
+    "ks_c_5601-1987": "Korean", "koi8-r": "Russian", "windows-874": "Thai",
+    "windows-1255": "Hebrew", "windows-1256": "Arabic", "windows-1257": "Baltic languages",
+    "windows-1258": "Vietnamese", "iso-8859-2": "Central European languages",
+    "iso-8859-3": "South European languages", "iso-8859-4": "North European languages",
+    "iso-8859-5": "Cyrillic", "iso-8859-6": "Arabic", "iso-8859-7": "Greek",
+    "iso-8859-8": "Hebrew", "iso-8859-9": "Turkish", "iso-8859-11": "Thai",
+    "iso-8859-13": "Baltic languages", "iso-8859-15": "Western European letters with \u20ac",
+}
+
+
+def device_library():
+    """nextion_hmi.device and nextion_hmi.newproject, or None where this
+    checkout lacks them or their table."""
+    try:
+        from nextion_hmi import device, newproject
+        device.table()
+    except (ImportError, OSError, ValueError):
+        return None
+    return device, newproject
+
+
+def need_device_library():
+    library = device_library()
+    if library is None:
+        raise ApiError(501, "this server can't create projects or change device settings")
+    return library
+
+
+def models_json():
+    """GET /api/models: what a new project can be made for."""
+    device, newproject = need_device_library()
+    encodings = []
+    for encoding in device.encodings():
+        use = ENCODING_USE.get(encoding["name"], "")
+        if encoding["bytes"]:
+            note = "%s. Text typed here is stored as typed." % use
+        else:
+            note = ("%s. This editor keeps text as one byte per character, so in %s only English "
+                    "letters, digits and punctuation are safe to type here; other characters "
+                    "have to be typed in Nextion Editor." % (use[:1].upper() + use[1:], encoding["name"]))
+        encodings.append({"name": encoding["name"], "code": encoding["code"],
+                          "exact": encoding["bytes"], "note": note[:1].upper() + note[1:]})
+    starter = None
+    try:
+        from nextion_hmi.resources import font_info
+        info = font_info(newproject.starter_font_data())
+        starter = {"name": info["name"], "height": info["height"], "encoding": info["encoding"]}
+    except (OSError, HMIFormatError):
+        pass
+    return {"editor": device.table()["source"]["editor"],
+            "series": device.series(),
+            "directions": list(device.DIRECTIONS),
+            "encodings": encodings,
+            "defaults": {"direction": 0, "encoding": device.default_encoding()},
+            "starterFont": starter}
+
+
+def device_json(settings):
+    return {key: settings[key] for key in ("model", "modelId", "series", "direction", "encoding",
+                                           "width", "height")}
+
+
+def create_project(body):
+    """POST /api/new: a new project as a session, answered like /api/open."""
+    _, newproject = need_device_library()
+    try:
+        project = newproject.new_project(body.get("model"), direction=body.get("direction", 0),
+                                         encoding=body.get("encoding") or None,
+                                         starter_font=bool(body.get("starterFont")))
+    except KeyError as e:
+        raise ApiError(400, str(e.args[0])) from None
+    except (ValueError, TypeError, HMIFormatError) as e:
+        raise ApiError(400, str(e)) from None
+    return open_session(str(body.get("name") or "display.HMI"), project.to_bytes())
+
+
+def change_device(body):
+    """POST /api/device: change (or with `preview` only describe a change of)
+    the session's display model, direction and encoding."""
+    device, _ = need_device_library()
+    session = session_for(body.get("session"))
+    project = session.load()
+    wanted = {key: body[key] for key in ("model", "direction", "encoding") if body.get(key) is not None}
+    preview = bool(body.get("preview"))
+    try:
+        answer = device.change(project, apply=not preview, **wanted)
+    except KeyError as e:
+        raise ApiError(400, str(e.args[0])) from None
+    except (ValueError, TypeError, HMIFormatError) as e:
+        raise ApiError(400, str(e)) from None
+    out = {"device": device_json(answer["device"]), "changes": answer["changes"],
+           "warnings": answer["warnings"]}
+    if not preview:
+        if answer["changes"]:
+            backup = commit(session, project)
+            print("%s: device settings changed (previous version in %s)" % (session.name, backup))
+        out["project"] = project_json(session, session.load())
+    return out
+
+
+# ---- compile and upload jobs ------------------------------------------------
+
+class Job:
+    def __init__(self, job_id, kind, command, on_success=None):
+        self.id = job_id
+        self.kind = kind
+        self.on_success = on_success
+        self.lines = []
+        self.current = ""
+        self.ok = None
+        self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        while True:
+            chunk = self.process.stdout.read1(4096)
+            if not chunk:
+                break
+            for char in chunk.decode("utf-8", "replace"):
+                if char == "\n":
+                    self.lines.append(self.current)
+                    self.current = ""
+                elif char == "\r":
+                    self.current = ""   # progress line: the next text replaces it
+                else:
+                    self.current += char
+        if self.current:
+            self.lines.append(self.current)
+            self.current = ""
+        ok = self.process.wait() == 0
+        if ok and self.on_success:
+            self.on_success()
+        self.ok = ok
+
+    def to_json(self):
+        log = "\n".join(self.lines + ([self.current] if self.current else []))
+        return {"id": self.id, "kind": self.kind, "running": self.ok is None,
+                "ok": self.ok, "log": log}
+
+
+class Jobs:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.jobs = {}
+
+    def start(self, kind, command, on_success=None):
+        with self.lock:
+            if any(job.ok is None for job in self.jobs.values()):
+                raise ApiError(409, "a compile or upload is already running")
+            job = Job(len(self.jobs) + 1, kind, command, on_success)
+            self.jobs[job.id] = job
+            return job
+
+    def get(self, job_id):
+        job = self.jobs.get(job_id)
+        if job is None:
+            raise ApiError(404, "no such job")
+        return job
+
+
+JOBS = Jobs()
+
+
+def start_compile(body):
+    session = session_for(body.get("session"))
+    if not COMPILER.exists():
+        raise ApiError(501, "nextion-compile is missing")
+    version = session.version
+
+    def compiled():
+        session.compiled_version = version
+
+    session.compiled_version = None
+    return JOBS.start("compile", [sys.executable, str(COMPILER), str(session.hmi), str(session.tft)],
+                      compiled).to_json()
+
+
+def compiled_tft(session):
+    if session.compiled_version is None or not session.tft.is_file():
+        raise ApiError(404, "nothing compiled yet; compile first")
+    if session.compiled_version != session.version:
+        raise ApiError(409, "the project changed since the last compile; compile again first")
+    return session.tft
+
+
+def start_upload(body):
+    session = session_for(body.get("session"))
+    if not UPLOADER.exists():
+        raise ApiError(501, "scripts/nextion_upload.py is missing")
+    tft = compiled_tft(session)
+    return JOBS.start("upload", [sys.executable, "-u", str(UPLOADER), str(tft)]).to_json()
+
+
+# ---- HTTP -------------------------------------------------------------------
+
+def local_origin(origin):
+    host = urlparse(origin).hostname
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "hmi-server"
+
+    def log_message(self, format, *args):
+        pass
+
+    def _send(self, status, body, content_type="application/json", download=None):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        origin = self.headers.get("Origin")
+        if origin and local_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Vary", "Origin")
+        self.send_header("Content-Type", content_type)
+        if download:
+            self.send_header("Content-Disposition", 'attachment; filename="%s"' % download)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _handle(self, method):
+        try:
+            # Only local web pages may use this server; a request without an
+            # Origin header comes from a local tool such as curl.
+            origin = self.headers.get("Origin")
+            if origin and not local_origin(origin):
+                raise ApiError(403, "requests from %s are not allowed" % origin)
+            url = urlparse(self.path)
+            query = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if method == "GET":
+                self._get(url.path, query)
+                return
+            # Both body types make a browser ask permission (CORS preflight)
+            # before a page from another site could send them.
+            content_type = self.headers.get("Content-Type", "").split(";")[0].strip()
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > MAX_UPLOAD:
+                raise ApiError(413, "file too large")
+            if url.path == "/api/open":
+                if content_type != "application/octet-stream":
+                    raise ApiError(415, "send the file as application/octet-stream")
+                self._send(200, open_session(query.get("name"), self.rfile.read(length)))
+            elif content_type != "application/json":
+                raise ApiError(415, "send JSON")
+            else:
+                self._post(url.path, json.loads(self.rfile.read(length) or b"{}"))
+        except ApiError as e:
+            self._send(e.status, {"error": str(e), **e.extra})
+        except (ValueError, KeyError, OSError) as e:
+            self._send(500, {"error": "%s: %s" % (type(e).__name__, e)})
+
+    def _get(self, route, query):
+        if route == "/api/status":
+            self._send(200, {"canCompile": COMPILER.exists(), "canUpload": UPLOADER.exists(),
+                             **features()})
+        elif route == "/api/catalog":
+            self._send(200, catalog_json())
+        elif route == "/api/models":
+            self._send(200, models_json())
+        elif route == "/api/firmware":
+            self._send(200, firmware_json())
+        elif route == "/api/font":
+            try:
+                font_id = int(query.get("id", ""))
+            except ValueError:
+                raise ApiError(400, "bad font id") from None
+            try:
+                extra = [int(code) for code in query.get("extra", "").split(",") if code]
+            except ValueError:
+                raise ApiError(400, "bad extra code points") from None
+            self._send(200, font_atlas(session_for(query.get("session")), font_id, extra))
+        elif route == "/api/picture":
+            pictures = session_for(query.get("session")).load().pictures()
+            try:
+                picture = pictures[int(query.get("id", ""))]
+            except (ValueError, IndexError):
+                raise ApiError(404, "no such picture") from None
+            if picture["data"] is None:
+                raise ApiError(404, "the project doesn't hold this picture's source")
+            self._send(200, picture["data"],
+                       MEDIA_TYPES.get(picture["extension"], "application/octet-stream"))
+        elif route == "/api/file":
+            session = session_for(query.get("session"))
+            self._send(200, session.hmi.read_bytes(), "application/octet-stream")
+        elif route == "/api/tft":
+            session = session_for(query.get("session"))
+            self._send(200, compiled_tft(session).read_bytes(), "application/octet-stream",
+                       download=session.tft.name)
+        elif route == "/api/job":
+            try:
+                job_id = int(query.get("id", ""))
+            except ValueError:
+                raise ApiError(400, "bad job id") from None
+            self._send(200, JOBS.get(job_id).to_json())
+        else:
+            raise ApiError(404, "unknown address")
+
+    def _post(self, route, body):
+        if route == "/api/save":
+            self._send(200, save(body))
+        elif route == "/api/new":
+            self._send(200, create_project(body))
+        elif route == "/api/device":
+            self._send(200, change_device(body))
+        elif route == "/api/compile":
+            self._send(200, start_compile(body))
+        elif route == "/api/upload":
+            self._send(200, start_upload(body))
+        elif route == "/api/picture":
+            self._send(200, set_picture(body))
+        elif route == "/api/picture/delete":
+            self._send(200, remove_resource(body, "picture"))
+        elif route == "/api/picture/compact":
+            self._send(200, compact_pictures(body))
+        elif route == "/api/font":
+            self._send(200, add_font(body))
+        elif route == "/api/font/delete":
+            self._send(200, remove_resource(body, "font"))
+        else:
+            raise ApiError(404, "unknown address")
+
+    def do_GET(self):
+        self._handle("GET")
+
+    def do_POST(self):
+        self._handle("POST")
+
+    def do_OPTIONS(self):
+        self._send(204, b"")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--port", type=int, default=8377)
+    parser.add_argument("--firmware", metavar="DIR",
+                        help="the controller's C/C++ sources, for GET /api/firmware (only read)")
+    args = parser.parse_args()
+    global FIRMWARE_SRC
+    FIRMWARE_SRC = args.firmware
+    shutil.rmtree(SESSIONS_DIR, ignore_errors=True)
+    SESSIONS_DIR.mkdir(parents=True)
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print("hmi-server on http://127.0.0.1:%d; open the project from the web editor's Display pane"
+          % args.port)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    if COMPILER.exists() and SESSIONS:
+        run_compiler("--stop", 30)  # the headless editor, if it is still running
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

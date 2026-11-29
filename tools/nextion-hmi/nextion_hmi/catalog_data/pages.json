@@ -1,0 +1,245 @@
+{
+ "source": {
+  "editor": "1.68.2",
+  "model": "NX4827P043_011",
+  "modelId": 403794394,
+  "width": 480,
+  "height": 272
+ },
+ "pages": [
+  {
+   "template": "blank",
+   "label": "Blank page",
+   "system": false,
+   "keyboard": 0,
+   "file": "pages/blank.pa",
+   "fonts": [],
+   "editor": {
+    "attributes": [
+     {
+      "name": "type",
+      "shown": "121",
+      "kind": 97,
+      "note": "Page",
+      "readOnly": true,
+      "runtime": false
+     },
+     {
+      "name": "id",
+      "shown": "0",
+      "kind": 1,
+      "note": "Component ID",
+      "readOnly": true,
+      "runtime": false
+     },
+     {
+      "name": "vscope",
+      "shown": "local",
+      "kind": 81,
+      "note": "Variable scope(local-visible in current page, global-visible  in all pages):0-local;1-global",
+      "readOnly": true,
+      "runtime": false
+     },
+     {
+      "name": "effect",
+      "shown": "load",
+      "kind": 81,
+      "note": "Load effect:0-load;1-top fly into;2-bottom fly into;3-left fly into;4-right fly into;5-top left fly into;6-top right fly into;7-bottom left fly into;8-bottom right fly into;9-fade into the gradual change;10-middle zoom in",
+      "readOnly": true,
+      "runtime": true
+     },
+     {
+      "name": "up",
+      "shown": "255",
+      "kind": 1,
+      "note": "Scroll up page ID (No scrolling page:255)",
+      "readOnly": false,
+      "runtime": true
+     },
+     {
+      "name": "down",
+      "shown": "255",
+      "kind": 1,
+      "note": "Scroll down page ID (No scrolling page:255)",
+      "readOnly": false,
+      "runtime": true
+     },
+     {
+      "name": "left",
+      "shown": "255",
+      "kind": 1,
+      "note": "Scroll left page ID (No scrolling page:255)",
+      "readOnly": false,
+      "runtime": true
+     },
+     {
+      "name": "right",
+      "shown": "255",
+      "kind": 1,
+      "note": "Scroll right page ID (No scrolling page:255)",
+      "readOnly": false,
+      "runtime": true
+     },
+     {
+      "name": "sta",
+      "shown": "solid color",
+      "kind": 81,
+      "note": "Background fill:0-no background;1-solid color;2-image",
+      "readOnly": true,
+      "runtime": false
+     },
+     {
+      "name": "bco",
+      "shown": "65535",
+      "kind": 18,
+      "note": "Background color",
+      "readOnly": true,
+      "runtime": true
+     },
+     {
+      "name": "x",
+      "shown": "0",
+      "kind": 11,
+      "note": "X Coordinate",
+      "readOnly": false,
+      "runtime": false
+     },
+     {
+      "name": "y",
+      "shown": "0",
+      "kind": 12,
+      "note": "Y Coordinate",
+      "readOnly": false,
+      "runtime": false
+     },
+     {
+      "name": "w",
+      "shown": "480",
+      "kind": 13,
+      "note": "Width",
+      "readOnly": false,
+      "runtime": false
+     },
+     {
+      "name": "h",
+      "shown": "272",
+      "kind": 14,
+      "note": "Height",
+      "readOnly": false,
+      "runtime": false
+     }
+    ],
+    "events": [
+     "Preinitialize Event",
+     "Postinitialize Event",
+     "Touch Press Event",
+     "Touch Release Event",
+     "Page Exit Event"
+    ]
+   },
+   "sha256": "97e017f6e333e2024d567258d556a620a41d4d25a71771291d81af8e32718d70"
+  },
+  {
+   "template": "keybdA",
+   "label": "Keyboard: full qwerty",
+   "editorName": "full qwerty\\keybdA",
+   "system": true,
+   "keyboard": 1,
+   "file": "pages/keybdA.pa",
+   "fonts": [
+    {
+     "harvestedId": 9,
+     "file": "fonts/24ascii-ascii-4f40d225.zi",
+     "name": "24ascii",
+     "encoding": "ascii",
+     "height": 24
+    },
+    {
+     "harvestedId": 10,
+     "file": "fonts/16ascii-ascii-68f148b6.zi",
+     "name": "16ascii",
+     "encoding": "ascii",
+     "height": 16
+    }
+   ],
+   "imported": [
+    "Font ID:9  24ascii(h:24,encode:ascii,qty:95,datasize:3.54K)",
+    "Font ID:10  16ascii(h:16,encode:ascii,qty:95,datasize:2.46K)"
+   ],
+   "sha256": "58a085b28551441b5e73ccca2d2b1746e6877539fe4f15a752f248e9353d0657"
+  },
+  {
+   "template": "keybdB",
+   "label": "Keyboard: numeric",
+   "editorName": "numeric keyboard\\keybdB",
+   "system": true,
+   "keyboard": 2,
+   "file": "pages/keybdB.pa",
+   "fonts": [
+    {
+     "harvestedId": 9,
+     "file": "fonts/24ascii-ascii-4f40d225.zi",
+     "name": "24ascii",
+     "encoding": "ascii",
+     "height": 24
+    },
+    {
+     "harvestedId": 10,
+     "file": "fonts/16ascii-ascii-68f148b6.zi",
+     "name": "16ascii",
+     "encoding": "ascii",
+     "height": 16
+    }
+   ],
+   "imported": [],
+   "sha256": "ce83a32d0b13f0a392b6671a3fba9bff70b057774a6b6ebcba907e5b7dd5d0da"
+  },
+  {
+   "template": "keybdC",
+   "label": "Keyboard: speed dial",
+   "editorName": "speed dial-keybdC\\keybdC",
+   "system": true,
+   "keyboard": 3,
+   "file": "pages/keybdC.pa",
+   "fonts": [
+    {
+     "harvestedId": 10,
+     "file": "fonts/16ascii-ascii-68f148b6.zi",
+     "name": "16ascii",
+     "encoding": "ascii",
+     "height": 16
+    }
+   ],
+   "imported": [],
+   "sha256": "bafc7b033e8c65d4d0b58879a2557a5c34b640c03fb619058b35675f84a9ff07"
+  },
+  {
+   "template": "keybdAP",
+   "label": "Keyboard: Chinese input",
+   "editorName": "Chinese input\\keybdAP",
+   "system": true,
+   "keyboard": 4,
+   "file": "pages/keybdAP.pa",
+   "fonts": [
+    {
+     "harvestedId": 9,
+     "file": "fonts/24ascii-ascii-4f40d225.zi",
+     "name": "24ascii",
+     "encoding": "ascii",
+     "height": 24
+    },
+    {
+     "harvestedId": 11,
+     "file": "fonts/16-gb2312-21afc082.zi",
+     "name": "16\u4e2d\u6587",
+     "encoding": "gb2312",
+     "height": 16
+    }
+   ],
+   "imported": [
+    "Font ID:11  16\u4e2d\u6587(h:16,encode:gb2312,qty:8273,datasize:391.49K)"
+   ],
+   "sha256": "4ed85d97d6a7338a269e1959df5a482a8457368ba71bc393fd782400ea5af67f"
+  }
+ ]
+}

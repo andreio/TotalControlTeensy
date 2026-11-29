@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Test page for the font generator (dev/pane-tests/fonts). The test scripts copy it
+     into the web app's root while they run and remove it afterwards; it is not part
+     of the app. It only puts the modules under test on `window.H`. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>font generator harness</title>
+  </head>
+  <body class="dark" style="margin: 0; background: #020617">
+    <div id="root"></div>
+    <script type="module">
+      import "/src/index.css";
+      import "/src/App.css";
+      import React from "react";
+      import { createRoot } from "react-dom/client";
+      import * as gen from "/src/editor/displayEditor/fonts/generate/index.ts";
+      import { drawComponent } from "/src/editor/displayEditor/render.ts";
+      import { fontStoreFor } from "/src/editor/displayEditor/fonts/fontStore.ts";
+      import { drawGlyphs, advanceIn } from "/src/editor/displayEditor/fonts/atlas.ts";
+      import { layoutText, textCodes } from "/src/editor/displayEditor/fonts/layout.ts";
+      import { HMI_SERVER } from "/src/editor/displayEditor/api.ts";
+      window.H = { React, createRoot, gen, drawComponent, fontStoreFor, drawGlyphs, advanceIn, layoutText, textCodes, HMI_SERVER };
+      window.harnessReady = true;
+    </script>
+  </body>
+</html>

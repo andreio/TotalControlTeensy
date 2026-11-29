@@ -1,0 +1,3 @@
+#!/bin/zsh
+# Run the .HMI command line from anywhere:  tools/nextion-hmi/hmi info FILE.HMI
+PYTHONPATH="${0:A:h}" exec python3 -m nextion_hmi "$@"
