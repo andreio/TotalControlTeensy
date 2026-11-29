@@ -1,11 +1,21 @@
 #include "tap.h"
+#include "midi_io.h"
 #include "nextion_main.h"
+#include "settings.h"
+#include "ui.h"
 #include <Arduino.h>
 
 double lastTapMs = 0;
 int tapValue = 1000;
 bool tapSent = false;
 int tapTimeoutMs = 2000;
+
+const uint8_t CLOCKS_PER_BEAT = 24;
+uint32_t lastClockMicros = 0;
+
+void setupTap() {
+  tapValue = constrain(settings.beatMs, BEAT_MIN_MS, BEAT_MAX_MS);
+}
 
 void updateTap() {
   tapSent = false;
@@ -25,12 +35,45 @@ void processTap() {
     return;
   }
   if (!tapSent) {
-    sendTap();
+    setTempo(tapValue);
     tapSent = true;
   };
 }
 
 void sendTap() {
-  NEXTION_PRINT("pInf2.txt=\"%d\"", tapValue);
-  NEXTION_PRINT("tap_timer.tim=%d", tapValue);
+  if (nextionPage == MAIN_PAGE) {
+    NEXTION_PRINT("pInf2.txt=\"%d\"", beatsPerMinute());
+    NEXTION_PRINT("tap_timer.tim=%d", tapValue);
+  } else if (nextionPage == TEMPO_PAGE) {
+    NEXTION_PRINT("bpmT.txt=\"%d\"", beatsPerMinute());
+    NEXTION_PRINT("beat.txt=\"%d ms\"", tapValue);
+  }
+}
+
+void setTempo(int beatMs) {
+  tapValue = constrain(beatMs, BEAT_MIN_MS, BEAT_MAX_MS);
+  if (settings.beatMs != tapValue) {
+    settings.beatMs = tapValue;
+    saveSettings();
+  }
+  sendTap();
+}
+
+int beatsPerMinute() { return (60000 + tapValue / 2) / tapValue; }
+
+void processClock() {
+  if (!settings.clockOut) {
+    return;
+  }
+  uint32_t interval = tapValue * 1000UL / CLOCKS_PER_BEAT;
+  uint32_t now = micros();
+  if (now - lastClockMicros < interval) {
+    return;
+  }
+  // Steps of exactly one interval keep the tempo; after a stall, start over.
+  lastClockMicros += interval;
+  if (now - lastClockMicros > interval) {
+    lastClockMicros = now;
+  }
+  sendMidiClock();
 }

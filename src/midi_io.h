@@ -18,3 +18,9 @@ extern MIDI_NAMESPACE::MidiInterface<MIDI_NAMESPACE::SerialMIDI<HardwareSerial>>
 
 void setupMidi();
 void onControlChange(uint8_t channel, uint8_t control, uint8_t value);
+// Preset messages and the clock go to DIN, USB or both (settings.sendTo).
+// Channels are 1-16. The rack link stays on DIN.
+void sendMidiProgramChange(uint8_t program, uint8_t channel);
+void sendMidiControlChange(uint8_t control, uint8_t value, uint8_t channel);
+void sendMidiClock();
+void applyMidiThru();

@@ -1,4 +1,7 @@
 #include "sysex.h"
+#include "pedal_state.h"
+#include "presets.h"
+#include "settings.h"
 #include "storage.h"
 #include "types.h"
 #include "ui.h"
@@ -19,16 +22,19 @@ void sendRackState(uint8_t index);
 void receiveControllerState(ControllerState *buffer);
 void receiveRackState(RackState *buffer);
 void reset();
+typedef void (*ReadName)(uint8_t index, PresetName name);
+typedef void (*WriteName)(uint8_t index, const PresetName name);
 template <typename T, typename P>
-void receiveState(T *buffer, uint32_t presetsAddress, uint32_t banksAddress);
-template <typename T>
-void sendPresetIds(uint32_t presetAddress, uint32_t bankAddress,
+void receiveState(T *buffer, void (*writePreset)(uint8_t, const P *),
+                  WriteName writeBankName);
+void sendPresetIds(ReadName readPresetName, ReadName readBankName,
                    RESPONSE_TYPES responseType);
 template <typename T, typename P>
-void sendState(uint8_t index, uint32_t presetsAddress, uint32_t banksAddress,
-               RESPONSE_TYPES responseType);
+void sendState(uint8_t index, void (*readPreset)(uint8_t, P *),
+               ReadName readBankName, RESPONSE_TYPES responseType);
 void receiveRackLoopNames(PresetName loopNames[9]);
 void sendRackLoopNames();
+void receivePresetOptions(const uint8_t *buffer, uint16_t length);
 
 void onSysexUSB(const uint8_t *data, uint16_t length, bool complete) {
   if (data[1] != 23) {
@@ -41,6 +47,7 @@ void onSysexUSB(const uint8_t *data, uint16_t length, bool complete) {
   switch (request) {
   case SEND_CONTROLLER_PRESET_STATE: {
     receiveControllerState((ControllerState *)buffer);
+    receivePresetOptions(buffer, length - 4);
     uint8_t index = ((ControllerState *)buffer)->index;
     selectBank(index / 8);
     break;
@@ -90,52 +97,61 @@ void onSysexUSB(const uint8_t *data, uint16_t length, bool complete) {
 }
 
 void receiveControllerState(ControllerState *buffer) {
-  receiveState<ControllerState, ControllerPreset>(
-      buffer, CONTROLLER_PRESETS_ADDRESS, CONTROLLER_BANK_NAMES_ADDRESS);
+  receiveState<ControllerState, ControllerPreset>(buffer, writeControllerPreset,
+                                                  writeControllerBankName);
   sendControllerPresetIds();
 }
 
+// The options byte follows the preset. An older editor doesn't send it: the
+// stored options stay.
+void receivePresetOptions(const uint8_t *buffer, uint16_t length) {
+  uint8_t index = ((ControllerState *)buffer)->index;
+  if (length > sizeof(ControllerState)) {
+    setPresetOptions(index, buffer[sizeof(ControllerState)]);
+  }
+  onPresetWritten(index);
+}
+
 void receiveRackState(RackState *buffer) {
-  receiveState<RackState, RackPreset>(buffer, RACK_PRESETS_ADDRESS,
-                                      RACK_BANK_NAMES_ADDRESS);
+  receiveState<RackState, RackPreset>(buffer, writeRackPreset,
+                                      writeRackBankName);
   sendRackPresetIds();
 }
 
 void receiveRackLoopNames(PresetName loopNames[9]) {
-  fram.writeEnable(true);
-  fram.write(RACK_LOOP_NAMES_ADDRESS, (uint8_t *)loopNames,
-             sizeof(PresetName[9]));
-  fram.writeEnable(false);
+  writeRackLoopNames(loopNames);
   sendRackLoopNames();
 }
 
 void sendControllerPresetIds() {
-  sendPresetIds<ControllerPreset>(CONTROLLER_PRESETS_ADDRESS,
-                                  CONTROLLER_BANK_NAMES_ADDRESS,
-                                  RECEIVE_CONTROLLER_PRESET_IDS);
+  sendPresetIds(readControllerPresetName, readControllerBankName,
+                RECEIVE_CONTROLLER_PRESET_IDS);
 }
 
 void sendRackPresetIds() {
-  sendPresetIds<RackPreset>(RACK_PRESETS_ADDRESS, RACK_BANK_NAMES_ADDRESS,
-                            RECEIVE_RACK_PRESET_IDS);
+  sendPresetIds(readRackPresetName, readRackBankName, RECEIVE_RACK_PRESET_IDS);
 }
 
+// The state, then the preset's options byte (an older editor ignores it).
 void sendControllerState(uint8_t index) {
-  sendState<ControllerState, ControllerPreset>(
-      index, CONTROLLER_PRESETS_ADDRESS, CONTROLLER_BANK_NAMES_ADDRESS,
-      RECEIVE_CONTROLLER_PRESET_STATE);
+  ControllerState controllerState = {};
+  uint8_t response[sizeof(ControllerState) + 1] = {};
+  readControllerPreset(index, &controllerState.preset);
+  readControllerBankName(index / 8, controllerState.bankName);
+  controllerState.index = index;
+  memcpy(response, &controllerState, sizeof(controllerState));
+  response[sizeof(controllerState)] = isOnOffPreset(index) ? ON_OFF_OPTION : 0;
+  sendResponse(response, RECEIVE_CONTROLLER_PRESET_STATE, sizeof(response));
 }
 
 void sendRackState(uint8_t index) {
-  sendState<RackState, RackPreset>(index, RACK_PRESETS_ADDRESS,
-                                   RACK_BANK_NAMES_ADDRESS,
+  sendState<RackState, RackPreset>(index, readRackPreset, readRackBankName,
                                    RECEIVE_RACK_PRESET_STATE);
 }
 
 void sendRackLoopNames() {
   PresetName loopNames[9] = {};
-  fram.read(RACK_LOOP_NAMES_ADDRESS, (uint8_t *)loopNames,
-            sizeof(PresetName[9]));
+  readRackLoopNames(loopNames);
   sendResponse((uint8_t *)loopNames, RECEIVE_RACK_LOOP_NAMES,
                sizeof(PresetName[9]));
 }
@@ -149,31 +165,22 @@ void reset() {
     const uint8_t program = i % 8;
     snprintf(controllerPreset.presetName, sizeof(PresetName), "P%d", program);
     snprintf(controllerPreset.toggleName, sizeof(PresetName), "T%d", program);
-    fram.writeEnable(true);
-    fram.write(CONTROLLER_PRESETS_ADDRESS + sizeof(ControllerPreset) * i,
-               (uint8_t *)(&controllerPreset), sizeof(ControllerPreset));
-    fram.writeEnable(false);
+    writeControllerPreset(i, &controllerPreset);
 
     snprintf(rackPreset.presetName, 9, "RP%d", program);
-    fram.writeEnable(true);
-    fram.write(RACK_PRESETS_ADDRESS + sizeof(RackPreset) * i,
-               (uint8_t *)(&rackPreset), sizeof(rackPreset));
-    fram.writeEnable(false);
+    writeRackPreset(i, &rackPreset);
     if (!program) {
       const uint8_t bank = i / 8;
 
       snprintf(controllerBank, sizeof(PresetName), "B%d", bank);
       snprintf(rackBank, sizeof(PresetName), "RB%d", bank);
-      fram.writeEnable(true);
-      fram.write(CONTROLLER_BANK_NAMES_ADDRESS + sizeof(PresetName) * bank,
-                 (uint8_t *)(&controllerBank), sizeof(PresetName));
-      fram.writeEnable(false);
-      fram.writeEnable(true);
-      fram.write(RACK_BANK_NAMES_ADDRESS + sizeof(PresetName) * bank,
-                 (uint8_t *)(&rackBank), sizeof(PresetName));
-      fram.writeEnable(false);
+      writeControllerBankName(bank, controllerBank);
+      writeRackBankName(bank, rackBank);
     }
   }
+  clearPedalState();
+  resetSettings();
+  selectBank(currentBank.index);
 }
 
 void sendResponse(uint8_t *data, RESPONSE_TYPES responseType, size_t dataSize) {
@@ -198,40 +205,29 @@ REQUEST_TYPES getRequestType(const uint8_t *buffer) {
 }
 
 template <typename T, typename P>
-void receiveState(T *buffer, uint32_t presetsAddress, uint32_t banksAddress) {
-  fram.writeEnable(true);
-  fram.write(banksAddress + sizeof(PresetName) * (buffer->index / 8),
-             (uint8_t *)buffer->bankName, sizeof(PresetName));
-  fram.writeEnable(false);
-  fram.writeEnable(true);
-  fram.write(presetsAddress + sizeof(P) * (buffer->index),
-             (uint8_t *)&(buffer->preset), sizeof(P));
-  fram.writeEnable(false);
+void receiveState(T *buffer, void (*writePreset)(uint8_t, const P *),
+                  WriteName writeBankName) {
+  writeBankName(buffer->index / 8, buffer->bankName);
+  writePreset(buffer->index, &(buffer->preset));
 }
 
-template <typename T>
-void sendPresetIds(uint32_t presetAddress, uint32_t bankAddress,
+void sendPresetIds(ReadName readPresetName, ReadName readBankName,
                    RESPONSE_TYPES responseType) {
   PresetID presetIds[128] = {};
-  int presetNameOffset = offsetof(T, presetName);
   for (uint8_t i = 0; i < 128; i++) {
     presetIds[i].index = i;
-    fram.read(presetAddress + i * sizeof(T) + presetNameOffset,
-              (uint8_t *)(presetIds[i].presetName), sizeof(PresetName));
-    fram.read(bankAddress + (i / 8) * sizeof(PresetName),
-              (uint8_t *)(presetIds[i].bankName), sizeof(PresetName));
+    readPresetName(i, presetIds[i].presetName);
+    readBankName(i / 8, presetIds[i].bankName);
   }
   sendResponse((uint8_t *)presetIds, responseType, sizeof(presetIds));
 }
 
 template <typename S, typename P>
-void sendState(uint8_t index, uint32_t presetsAddress, uint32_t banksAddress,
-               RESPONSE_TYPES responseType) {
+void sendState(uint8_t index, void (*readPreset)(uint8_t, P *),
+               ReadName readBankName, RESPONSE_TYPES responseType) {
   S controllerState = {};
-  fram.read(presetsAddress + sizeof(P) * index,
-            (uint8_t *)&(controllerState.preset), sizeof(P));
-  fram.read(banksAddress + sizeof(PresetName) * (index / 8),
-            (uint8_t *)controllerState.bankName, sizeof(PresetName));
+  readPreset(index, &(controllerState.preset));
+  readBankName(index / 8, controllerState.bankName);
   controllerState.index = index;
   sendResponse((uint8_t *)(&controllerState), responseType,
                sizeof(controllerState));

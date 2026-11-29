@@ -1,6 +1,8 @@
 #include "midi_io.h"
 #include "nextion_main.h"
 #include "nextion_passthrough.h"
+#include "pedal_state.h"
+#include "settings.h"
 #include "storage.h"
 #include "switches.h"
 #include "sysex.h"
@@ -15,8 +17,11 @@ void setup() {
   MIDI.setHandleControlChange(onControlChange);
   usbMIDI.begin();
   usbMIDI.setHandleSysEx(onSysexUSB);
-  fram.begin();
+  setupStorage();
+  loadSettings();
+  setupTap();
   setupNextion();
+  restorePedalState();
 }
 int i = 0;
 void loop() {
@@ -27,5 +32,7 @@ void loop() {
   usbMIDI.read();
   updateSwitches();
   updateNextionBuffer();
+  processNextionRepeat();
   processTap();
+  processClock();
 }

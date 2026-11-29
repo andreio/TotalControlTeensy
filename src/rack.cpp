@@ -1,38 +1,60 @@
 #include "rack.h"
 #include "midi_io.h"
-#include "nextion_main.h"
+#include "pedal_state.h"
+#include "storage.h"
+#include "ui.h"
 
-uint8_t rackTriggerState[2] = {0, 0};
+uint16_t applyLoopToggles(uint16_t loops, const Loops toggles) {
+  for (uint8_t i = 0; i < RACK_LOOP_COUNT; i++) {
+    switch (toggles[i]) {
+    case SET:
+      loops |= 1 << i;
+      break;
+    case UNSET:
+      loops &= ~(1 << i);
+      break;
+    case TOGGLE:
+      loops ^= 1 << i;
+      break;
+    case UNCHANGED:
+      break;
+    }
+  }
+  return loops;
+}
 
-void updateNextionLoop(uint8_t index, bool toggled) {
-  NEXTION_PRINT("r%d.picc=%d", index, toggled ? 3 : 2);
+void setRackLoops(uint16_t loops) {
+  if (loops == pedalState.loops) {
+    return;
+  }
+  pedalState.loops = loops;
+  sendRackUpdate();
+  savePedalState();
+  updateNextionLoops();
 }
 
 void toggleRackState(uint8_t index) {
-
-  if (index < 5) {
-    updateRackState(index, !(rackTriggerState[0] & (1 << index)));
-  } else {
-    updateRackState(index, !((rackTriggerState[1] & (1 << (index - 5)))));
-  }
+  setRackLoops(pedalState.loops ^ (1 << index));
 }
 
-void updateRackState(uint8_t index, bool triggered) {
-  if (index < 5) {
-    rackTriggerState[0] =
-        (rackTriggerState[0] & ~(1 << index)) | (triggered << index);
-  } else {
-    rackTriggerState[1] = (rackTriggerState[1] & ~(1 << (index - 5))) |
-                          (triggered << (index - 5));
-  }
-  sendRackUpdate();
-  updateNextionLoop(index, triggered);
-}
-
+// Loops 1-5 go in the first CC, 6, 7 and the channel switches in the second:
+// the rack applies them once it has both.
 void sendRackUpdate() {
-  DEBUG_PRINTLN("times");
-  MIDI.sendControlChange(CC_RACK_RECEIVE_1, rackTriggerState[0],
+  MIDI.sendControlChange(CC_RACK_RECEIVE_1, pedalState.loops & 0x1f,
                          CC_RACK_CHANNEL);
-  MIDI.sendControlChange(CC_RACK_RECEIVE_2, rackTriggerState[1],
+  MIDI.sendControlChange(CC_RACK_RECEIVE_2, pedalState.loops >> 5,
                          CC_RACK_CHANNEL);
+}
+
+void readLoopName(uint8_t index, PresetName name) {
+  readRackLoopName(index, name);
+  name[sizeof(PresetName) - 1] = '\0';
+  if (name[0]) {
+    return;
+  }
+  if (index < RACK_LOOPS) {
+    snprintf(name, sizeof(PresetName), "L%d", index + 1);
+  } else {
+    snprintf(name, sizeof(PresetName), "S%d", index - RACK_LOOPS + 1);
+  }
 }

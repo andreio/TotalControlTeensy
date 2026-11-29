@@ -50,7 +50,7 @@ static bool displayRestarted(uint8_t data) {
 static void switchOff(const char *reason) {
   DEBUG_PRINTF("pass-through: off, %s\n", reason);
   state = RELAY_OFF;
-  setNextionPageAbsolute(nextionPage);
+  showMain();
 }
 
 static void relayToDisplay() {
@@ -78,7 +78,8 @@ static void relayToHost() {
   for (size_t i = 0; i < RELAY_CHUNK && NEXTION.available(); i++) {
     uint8_t data = NEXTION.read();
     PASSTHROUGH_SERIAL.write(data);
-    lastTraffic = millis();
+    // Only the host keeps the relay on: touches on the display would
+    // otherwise keep it on for ever.
     if (state == RELAY_UPLOAD && displayRestarted(data)) {
       switchOff("the display restarted");
       return;

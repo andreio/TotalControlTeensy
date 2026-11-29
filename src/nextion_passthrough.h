@@ -14,7 +14,7 @@
 // - After an upload the display restarts and prints its startup message. That
 //   switches the relay off, and the controller draws the page again.
 // - Otherwise the relay can't tell when the host is done: it switches off
-//   after PASSTHROUGH_IDLE_MS without a byte from either side.
+//   after PASSTHROUGH_IDLE_MS without a byte from the host.
 #define PASSTHROUGH_SERIAL SerialUSB1
 
 const uint32_t PASSTHROUGH_IDLE_MS = 15000;
