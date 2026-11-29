@@ -24,8 +24,10 @@ HINT = "If the upload keeps waiting, press the Teensy's program button."
 
 
 def find_port():
+    """The board's second serial port (SerialUSB1): the first one (Serial) is left to
+    whatever serial monitor is showing the debug output."""
     ports = sorted(p.device for p in list_ports.comports() if (p.vid, p.pid) == (VID, PID))
-    return ports[0] if ports else None
+    return ports[-1] if ports else None
 
 
 port = sys.argv[1] if len(sys.argv) > 1 else find_port()

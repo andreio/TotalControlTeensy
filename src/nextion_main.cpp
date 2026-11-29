@@ -14,6 +14,10 @@ void processNextionBuffer();
 void updateNextionBuffer() {
   while (NEXTION.available()) {
     uint8_t nextByte = NEXTION.read();
+    if (nextionBufferLength == sizeof(nextionBuffer)) { // noise
+      nextionBufferLength = 0;
+      NTCount = 0;
+    }
     nextionBuffer[nextionBufferLength] = nextByte;
     nextionBufferLength++;
     if (nextByte == NT) {
@@ -32,11 +36,28 @@ void updateNextionBuffer() {
   }
 }
 
+// The display's startup message is 00 00 00. (A single 00 is its "invalid
+// instruction" answer; noise while it resets can add a 00 in front.)
+static bool isStartupMessage() {
+  for (uint8_t i = 0; i < nextionBufferLength; i++) {
+    if (nextionBuffer[i]) {
+      return false;
+    }
+  }
+  return nextionBufferLength >= 3;
+}
+
 void processNextionBuffer() {
   NEXTION_RETURN nextionReturn = (NEXTION_RETURN)nextionBuffer[0];
+  DEBUG_PRINTF("Nextion return: %d", nextionReturn);
   switch (nextionReturn) {
   case TOUCH_EVENT:
     processNextionTouch();
+    break;
+  case NEXTION_DISPLAY_INIT: // the display (re)started: draw the page again
+    if (isStartupMessage()) {
+      setNextionPageAbsolute(nextionPage);
+    }
     break;
   }
 }
@@ -130,10 +151,12 @@ void processNextionTouch() {
   }
 }
 
+// Extra transmit buffer: a 4 KB block of a display upload fits without
+// blocking the pass-through.
+static uint8_t nextionWriteBuffer[4096];
+
 void setupNextion() {
-  NEXTION.begin(NEXTION_LOW_BAUD);
-  NEXTION_PRINT("baud=%d", NEXTION_HIGH_BAUD);
-  NEXTION.end();
-  NEXTION.begin(NEXTION_HIGH_BAUD);
+  NEXTION.addMemoryForWrite(nextionWriteBuffer, sizeof(nextionWriteBuffer));
+  NEXTION.begin(NEXTION_BAUD);
   selectBank(0);
 }

@@ -36,7 +36,7 @@ void onControlChange(uint8_t channel, uint8_t control, uint8_t value) {
     break;
   }
   case PAGE_MOVE_CC:
-    if (control) {
+    if (value) {
       setNextionPageRolled(nextionPage + 1);
     } else {
       setNextionPageRolled(nextionPage - 1);

@@ -2,19 +2,20 @@
 
 #include <Arduino.h>
 
-// Lets Nextion Editor talk to the display through the Teensy (Debug with
-// "Nextion device", Upload): bytes are relayed between this USB serial port
-// and NEXTION (Serial2).
+// Lets the host talk to the display through the Teensy, for display uploads
+// (scripts/nextion_upload.py): bytes are relayed between the Teensy's second
+// USB serial port and NEXTION (Serial2). The first USB serial port, Serial,
+// stays free for debug output, and the relay reports there what it does.
 //
 // - The first byte the host sends on the port switches the relay on; while it
-//   is on, the controller leaves the display alone and prints no debug output.
-// - The USB side's baud rate doesn't matter. The display's baud is followed by
-//   watching the editor's commands (baud=, bauds=, whmi-wri/whmi-wris).
-// - After PASSTHROUGH_IDLE_MS without traffic the relay switches off and the
-//   controller takes the display back (baud=NEXTION_HIGH_BAUD, page redraw).
-//
-// Close any serial monitor on this port while the editor uses it.
-#define PASSTHROUGH_SERIAL Serial
+//   is on, the controller leaves the display alone.
+// - Nothing is done about baud rates. The display runs at NEXTION_BAUD, so an
+//   upload has to ask for that baud. The USB side's baud doesn't matter.
+// - After an upload the display restarts and prints its startup message. That
+//   switches the relay off, and the controller draws the page again.
+// - Otherwise the relay can't tell when the host is done: it switches off
+//   after PASSTHROUGH_IDLE_MS without a byte from either side.
+#define PASSTHROUGH_SERIAL SerialUSB1
 
 const uint32_t PASSTHROUGH_IDLE_MS = 15000;
 

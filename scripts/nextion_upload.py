@@ -13,8 +13,10 @@ Usage:
   python3 scripts/nextion_upload.py FILE.tft [--port DEV] [--baud 921600] [--full] [--force]
   python3 scripts/nextion_upload.py --info [--port DEV]      # connect and show the display
 
---port defaults to the first /dev/cu.usbmodem* (the Teensy's Serial, i.e. COM1).
-Close Nextion Editor and any serial monitor on that port first.
+--port defaults to the Teensy's second serial port (SerialUSB1, COM2 under Wine): the
+higher of two /dev/cu.usbmodem* that differ only in their last character. The first one
+(Serial) stays free for a serial monitor on the firmware's debug output.
+Close Nextion Editor's connection to the upload port first.
 """
 import argparse
 import fcntl
@@ -34,7 +36,8 @@ ACK = b"\x05"
 SKIP = b"\x08"  # v1.2: followed by the 4-byte little-endian offset to continue from
 
 # Baud rates to try when connecting. Through the Teensy any of them works on the
-# first try (the USB side's baud doesn't matter); a direct adapter must match.
+# first try (the USB side's baud doesn't matter, the Teensy talks to the display at
+# 921600); a direct adapter must match.
 CONNECT_BAUDS = [115200, 921600, 9600, 57600, 38400, 19200, 230400, 250000, 256000, 512000, 4800, 2400]
 
 # macOS ioctls (sys/ioctl.h, IOKit/serial/ioss.h)
@@ -112,11 +115,22 @@ class Port:
         os.close(self.fd)
 
 
+def pick_port(ports):
+    """The Teensy's pass-through port among `ports`, or None. The Teensy shows two usbmodem
+    ports that differ only in their last character: the first is its debug output, the
+    second the pass-through to the display."""
+    modems = sorted(p for p in ports if "usbmodem" in p)
+    for first, second in zip(modems, modems[1:]):
+        if first[:-1] == second[:-1]:
+            return second
+    return modems[0] if modems else None
+
+
 def default_port():
-    ports = sorted(glob.glob("/dev/cu.usbmodem*"))
-    if not ports:
+    port = pick_port(glob.glob("/dev/cu.usbmodem*"))
+    if not port:
         raise UploadError("no /dev/cu.usbmodem* device found; is the Teensy connected? (or pass --port)")
-    return ports[0]
+    return port
 
 
 def parse_comok(reply):
@@ -183,7 +197,7 @@ def upload(port, tft, baud, partial, progress=None, log=print, cancelled=lambda:
     port.drain(0.05)
     command = f"whmi-wris {size},{baud},1" if partial else f"whmi-wri {size},{baud},0"
     port.write(command.encode() + FF)  # sent at the connect baud
-    port.set_baud(baud)  # display (and the Teensy's relay) switch to the upload baud
+    port.set_baud(baud)  # the display switches to the upload baud
     reply = port.read(1, 10)
     if reply != ACK:
         raise UploadError(f"display didn't accept the upload ({command!r}), replied {reply.hex() or 'nothing'}")
@@ -227,8 +241,9 @@ def print_progress(offset, size, skipped, speed, eta):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("tft", nargs="?", help=".tft file built by Nextion Editor")
-    parser.add_argument("--port", help="serial device (default: first /dev/cu.usbmodem*)")
-    parser.add_argument("--baud", type=int, default=921600, help="upload baud rate (default 921600)")
+    parser.add_argument("--port", help="serial device (default: the Teensy's second /dev/cu.usbmodem*)")
+    parser.add_argument("--baud", type=int, default=921600, help="upload baud rate (default 921600; through the Teensy it has to be 921600, "
+                             "the only baud the Teensy talks to the display at)")
     parser.add_argument("--full", action="store_true", help="v1.1 protocol, always send the whole file")
     parser.add_argument("--force", action="store_true", help="upload even if the file is for another model")
     parser.add_argument("--info", action="store_true", help="only connect and show the display's info")
@@ -261,8 +276,8 @@ def main():
                                       log=lambda text: print(f"\n  {text}"))
             print()
             note = f", {fmt_size(skipped)} skipped" if skipped else ""
-            print(f"Done in {seconds:.0f} s{note}. The display reboots; the controller takes it back "
-                  f"about 15 s later.")
+            print(f"Done in {seconds:.0f} s{note}. The display restarts and the controller "
+                  f"redraws it.")
         finally:
             port.close()
     except UploadError as err:

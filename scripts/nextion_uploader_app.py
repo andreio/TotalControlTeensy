@@ -129,8 +129,7 @@ class App:
         ports = nu.list_ports()
         self.port_box.configure(values=ports)
         if self.port.get() not in ports:
-            modems = [p for p in ports if "usbmodem" in p]
-            self.port.set(modems[0] if modems else (ports[0] if ports else ""))
+            self.port.set(nu.pick_port(ports) or (ports[0] if ports else ""))
 
     def choose_file(self):
         start = os.path.dirname(self.file.get()) if self.file.get() else os.path.expanduser("~/Documents")

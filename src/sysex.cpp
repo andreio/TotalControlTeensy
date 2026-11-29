@@ -78,7 +78,7 @@ void onSysexUSB(const uint8_t *data, uint16_t length, bool complete) {
     break;
   }
   case PING: {
-    sendResponse((uint8_t *){}, PONG, 0);
+    sendResponse(nullptr, PONG, 0);
     break;
   }
   case RESET: {

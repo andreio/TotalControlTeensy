@@ -3,94 +3,64 @@
 #include "ui.h"
 
 const uint8_t TERMINATOR_LENGTH = 3; // NT NT NT ends every Nextion command
-const size_t COMMAND_MAX_LENGTH = 32; // enough for the commands we look for
-const size_t RELAY_CHUNK = 256;       // host bytes relayed per loop()
+const size_t COMMAND_MAX_LENGTH = 32; // enough to tell the upload command
+const size_t RELAY_CHUNK = 256;       // bytes relayed each way per loop()
 
-static bool relayOn = false;
-static bool uploadData = false; // after whmi-wri: TFT data, nothing to parse
+// What the display prints when it starts.
+const uint8_t STARTUP_MESSAGE[] = {0, 0, 0, NT, NT, NT};
+
+enum RELAY_STATE {
+  RELAY_OFF,
+  RELAY_COMMANDS, // the host sends commands
+  RELAY_UPLOAD,   // the host sends the data of a display upload
+};
+
+static RELAY_STATE state = RELAY_OFF;
 static uint32_t lastTraffic = 0;
-static uint32_t nextHostByteAt = 0; // micros()
-static uint32_t displayBaud = NEXTION_HIGH_BAUD; // what the display listens on
 
 static char command[COMMAND_MAX_LENGTH + 1];
 static uint8_t commandLength = 0;
 static uint8_t terminatorCount = 0;
 
-static void sendTerminator() {
-  NEXTION.write(NT);
-  NEXTION.write(NT);
-  NEXTION.write(NT);
-}
+static uint8_t lastFromDisplay[sizeof(STARTUP_MESSAGE)];
 
-static void setDisplayBaud(uint32_t baud) {
-  NEXTION.flush(); // finish sending at the old baud first
-  NEXTION.end();
-  NEXTION.begin(baud);
-  displayBaud = baud;
-}
-
-static bool isUploadCommand(const char *text) {
-  return !strncmp(text, "whmi-wri", 8); // whmi-wri and whmi-wris
-}
-
-// The baud the display switches to after this command, or 0 if it doesn't.
-static uint32_t baudAfterCommand(const char *text) {
-  if (isUploadCommand(text)) { // whmi-wri[s] <size>,<baud>,<res>
-    const char *comma = strchr(text, ',');
-    return comma ? strtoul(comma + 1, nullptr, 10) : 0;
-  }
-  if (!strncmp(text, "bauds=", 6)) {
-    return strtoul(text + 6, nullptr, 10);
-  }
-  if (!strncmp(text, "baud=", 5)) {
-    return strtoul(text + 5, nullptr, 10);
-  }
-  return 0;
-}
-
+// The host finished a command. After the upload command (whmi-wri, whmi-wris)
+// it sends data, not commands.
 static void onCommandSent() {
   command[commandLength] = '\0';
-  uint32_t baud = baudAfterCommand(command);
-  if (baud) {
-    setDisplayBaud(baud);
-  }
-  if (isUploadCommand(command)) {
-    uploadData = true;
-  }
   commandLength = 0;
   terminatorCount = 0;
+  DEBUG_PRINTF("pass-through: host sent \"%s\"\n", command);
+  if (!strncmp(command, "whmi-wri", 8)) {
+    DEBUG_PRINTLN("pass-through: upload");
+    state = RELAY_UPLOAD;
+    memset(lastFromDisplay, NT, sizeof(lastFromDisplay));
+  }
 }
 
-// Host bytes go out no faster than the host's baud would carry them, so the
-// display sees direct-wire timing. (Its replies to the editor's back-to-back
-// handshake commands come out merged when they all arrive at once.)
-static bool hostByteDue() {
-  uint32_t baud = PASSTHROUGH_SERIAL.baud();
-  if (!baud) {
-    return true;
-  }
-  uint32_t byteTime = 10000000UL / baud; // start + 8 data + stop bits, in us
-  uint32_t now = micros();
-  int32_t late = (int32_t)(now - nextHostByteAt);
-  if (late < 0) {
-    return false;
-  }
-  if (late > (int32_t)byteTime) { // idle: don't make up for lost time
-    nextHostByteAt = now;
-  }
-  nextHostByteAt += byteTime;
-  return true;
+// During an upload the display only acknowledges blocks. When it has the
+// whole file it restarts and prints its startup message.
+static bool displayRestarted(uint8_t data) {
+  memmove(lastFromDisplay, lastFromDisplay + 1, sizeof(lastFromDisplay) - 1);
+  lastFromDisplay[sizeof(lastFromDisplay) - 1] = data;
+  return !memcmp(lastFromDisplay, STARTUP_MESSAGE, sizeof(STARTUP_MESSAGE));
+}
+
+// The controller takes the display back and draws its page again.
+static void switchOff(const char *reason) {
+  DEBUG_PRINTF("pass-through: off, %s\n", reason);
+  state = RELAY_OFF;
+  setNextionPageAbsolute(nextionPage);
 }
 
 static void relayToDisplay() {
-  for (size_t i = 0; i < RELAY_CHUNK && PASSTHROUGH_SERIAL.available(); i++) {
-    if (!hostByteDue()) {
-      break;
-    }
+  for (size_t i = 0; i < RELAY_CHUNK && PASSTHROUGH_SERIAL.available() &&
+                     NEXTION.availableForWrite();
+       i++) {
     uint8_t data = PASSTHROUGH_SERIAL.read();
     NEXTION.write(data);
     lastTraffic = millis();
-    if (uploadData) {
+    if (state == RELAY_UPLOAD) {
       continue;
     }
     if (data != NT) {
@@ -105,55 +75,39 @@ static void relayToDisplay() {
 }
 
 static void relayToHost() {
-  uint8_t buffer[64];
-  int count = min(NEXTION.available(), (int)sizeof(buffer));
-  if (count <= 0) {
-    return;
+  for (size_t i = 0; i < RELAY_CHUNK && NEXTION.available(); i++) {
+    uint8_t data = NEXTION.read();
+    PASSTHROUGH_SERIAL.write(data);
+    lastTraffic = millis();
+    if (state == RELAY_UPLOAD && displayRestarted(data)) {
+      switchOff("the display restarted");
+      return;
+    }
   }
-  NEXTION.readBytes((char *)buffer, count);
-  PASSTHROUGH_SERIAL.write(buffer, count);
-  lastTraffic = millis();
-}
-
-// Hand the display back to the controller. It is either still at the last
-// baud we followed or, after an upload, rebooted at its default baud.
-static void restoreDisplay() {
-  const uint32_t candidates[] = {NEXTION_LOW_BAUD, displayBaud};
-  for (uint32_t baud : candidates) {
-    setDisplayBaud(baud);
-    sendTerminator(); // ends any garbage received at a wrong baud
-    NEXTION_PRINT("baud=%d", NEXTION_HIGH_BAUD);
-  }
-  setDisplayBaud(NEXTION_HIGH_BAUD);
-  delay(20);
-  sendTerminator();
-  NEXTION.flush();
-  delay(20);
-  while (NEXTION.available()) { // error replies to the garbage
-    NEXTION.read();
-  }
-  setNextionPageAbsolute(nextionPage);
 }
 
 bool processNextionPassthrough() {
-  if (!relayOn) {
+  if (state == RELAY_OFF) {
     if (!PASSTHROUGH_SERIAL.available()) {
       return false;
     }
-    relayOn = true;
-    uploadData = false;
+    DEBUG_PRINTLN("pass-through: on");
+    state = RELAY_COMMANDS;
     commandLength = 0;
     terminatorCount = 0;
     lastTraffic = millis();
   }
 
   relayToHost();
+  if (state == RELAY_OFF) {
+    return false;
+  }
   relayToDisplay();
 
-  if (millis() - lastTraffic < PASSTHROUGH_IDLE_MS) {
-    return true;
+  if (millis() - lastTraffic > PASSTHROUGH_IDLE_MS) {
+    // Neither side has sent anything for a while: the host is done.
+    switchOff("nothing sent for a while");
+    return false;
   }
-  relayOn = false;
-  restoreDisplay();
-  return false;
+  return true;
 }

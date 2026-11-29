@@ -1,5 +1,4 @@
 #include "midi_io.h"
-#include "nextion_firmware.h"
 #include "nextion_main.h"
 #include "nextion_passthrough.h"
 #include "storage.h"
@@ -11,7 +10,6 @@
 void setup() {
   MIDI.begin(MIDI_CHANNEL_OMNI);
   Serial.begin(9600);
-  nextionFirmwareSetup();
   setupSwitches();
   MIDI.turnThruOff();
   MIDI.setHandleControlChange(onControlChange);
@@ -22,9 +20,6 @@ void setup() {
 }
 int i = 0;
 void loop() {
-  if (processNextionFirmware()) {
-    return;
-  }
   if (processNextionPassthrough()) {
     return;
   }

@@ -15,8 +15,9 @@
     DEBUG_PRINTLN();                                                           \
   } while (0)
 
-const int NEXTION_LOW_BAUD = 9600;
-const int NEXTION_HIGH_BAUD = 921600;
+// The display has to start at this baud (baud=921600 in its Program.s, or
+// bauds=921600 sent to it once): the controller never changes it.
+const int NEXTION_BAUD = 921600;
 
 enum NEXTION_PAGE {
   MAIN_PAGE = 0,
@@ -28,7 +29,8 @@ enum NEXTION_PAGE {
 enum NEXTION_RETURN {
   TOUCH_EVENT = 0x65,
   FIRMWARE_ACK = 0x05,
-  NEXTION_READY = 0x88
+  NEXTION_READY = 0x88,
+  NEXTION_DISPLAY_INIT = 0x00
 };
 
 enum NEXTION_BUTTONS {

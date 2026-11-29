@@ -3,9 +3,7 @@
 #include <Arduino.h>
 
 // Debug output on Serial, only while a terminal holds the port (DTR set, as
-// `pio device monitor` does). Serial is also the Nextion pass-through port:
-// Nextion Editor opens it with DTR off, and text queued while nobody listens
-// would otherwise reach the editor ahead of the display's replies.
+// `pio device monitor` does), so nothing is queued while nobody listens.
 #define DEBUG_PRINTF(...)                                                      \
   do {                                                                         \
     if (Serial.dtr())                                                          \
