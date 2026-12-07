@@ -116,7 +116,7 @@ void amplifireListen(void (*onState)(amp::LinkState), amp::EventHandler onEvent,
 parameter index (GET, SET, GETN, SETN) are refused while the pedal's schema is not this header's.
 The debug output (`Serial`, while a terminal holds it) prints
 every change of the link's state, for example
-`amplifire: ready, firmware 1.0.0, protocol 1, schema 1 a8aba9ca (ours)`.
+`amplifire: ready, firmware 1.1.1, protocol 1, schema 1 a21dcbde (ours)`.
 
 Preset changes and expression pedals still go to the AmpliFIRE as ordinary MIDI program and
 control changes on the MIDI cable; nothing in Total Control's presets changed for the link.
