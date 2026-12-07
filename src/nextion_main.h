@@ -29,6 +29,7 @@ enum NEXTION_RETURN {
   TOUCH_EVENT = 0x65,
   PAGE_EVENT = 0x66,     // sendme: a page has loaded
   KEYBOARD_EVENT = 0x23, // the keyboard's OK: page, component, text
+  INVALID_PAGE = 0x03, // the display has no such page
   FIRMWARE_ACK = 0x05,
   NEXTION_READY = 0x88,
   NEXTION_DISPLAY_INIT = 0x00
@@ -52,8 +53,14 @@ void setupNextion();
 void updateNextionBuffer();
 // Sends `page N`. The page reports when it has loaded and is filled then.
 void showPage(uint8_t page);
+// Shows the page of the footswitch mode: at power-on, and when the display
+// has restarted or comes back from a pass-through.
+void showModePage();
 // Called by a press handler of a ± button: while it is held, the press comes
 // again, faster and faster, until the release.
 void repeatTouch();
 void processNextionRepeat();
 void escapeName(const char *name, char *text);
+// Any text as display text: its first `length` characters at most, escaped
+// in the same way. `escaped` holds 2 * length + 1.
+void escapeText(const char *text, size_t length, char *escaped);

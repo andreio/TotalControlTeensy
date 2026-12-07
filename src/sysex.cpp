@@ -1,14 +1,20 @@
 #include "sysex.h"
+#include "flow.h"
+#include "links.h"
 #include "pedal_state.h"
 #include "presets.h"
+#include "rack.h"
 #include "settings.h"
 #include "storage.h"
+#include "tap.h"
 #include "types.h"
 #include "ui.h"
+#include "view_page.h"
 
 const uint8_t SYSEX_START = 0xf0;
 const uint8_t SYSEX_STOP = 0xf7;
 const uint8_t SYSEX_DEV = 23;
+const uint16_t SYSEX_FRAME_SIZE = 4; // F0, the device and the request; F7
 
 void stripSysexConstants(const uint8_t *buffer, uint8_t *newBuffer,
                          size_t bufferLength);
@@ -35,19 +41,70 @@ void sendState(uint8_t index, void (*readPreset)(uint8_t, P *),
 void receiveRackLoopNames(PresetName loopNames[9]);
 void sendRackLoopNames();
 void receivePresetOptions(const uint8_t *buffer, uint16_t length);
+void sendViewState(uint8_t view);
+void receiveViewState(const uint8_t *buffer, uint16_t length);
 
+// How long the payload of a request has to be, or -1 for a request this
+// firmware doesn't know. A longer one is fine: an editor may send more.
+static int16_t requestPayloadSize(uint8_t request) {
+  switch (request) {
+  case SEND_CONTROLLER_PRESET_STATE:
+    return sizeof(ControllerState);
+  case SEND_RACK_PRESET_STATE:
+    return sizeof(RackState);
+  case SEND_RACK_LOOP_NAMES:
+    return sizeof(PresetName) * RACK_LOOP_COUNT;
+  case SEND_VIEW_STATE:
+    return 1 + sizeof(View);
+  case REQUEST_CONTROLLER_PRESET_STATE:
+  case REQUEST_RACK_PRESET_STATE:
+  case REQUEST_VIEW_STATE:
+    return 1;
+  case REQUEST_RACK_LOOP_NAMES:
+  case REQUEST_CONTROLLER_PRESET_IDS:
+  case REQUEST_RACK_PRESET_IDS:
+  case PING:
+  case RESET:
+    return 0;
+  }
+  return -1;
+}
+
+// The requests whose payload starts with the number of a preset.
+static bool hasPresetNumber(uint8_t request) {
+  return request == SEND_CONTROLLER_PRESET_STATE ||
+         request == REQUEST_CONTROLLER_PRESET_STATE ||
+         request == SEND_RACK_PRESET_STATE ||
+         request == REQUEST_RACK_PRESET_STATE;
+}
+
+// A message is F0, the device, the request, the payload, F7. One that is
+// in pieces, not ours, or shorter than its request needs is dropped before
+// anything sizes a buffer by it or reads its payload. So is one for a preset
+// that doesn't exist.
 void onSysexUSB(const uint8_t *data, uint16_t length, bool complete) {
-  if (data[1] != 23) {
+  if (!complete || length < SYSEX_FRAME_SIZE || data[0] != SYSEX_START ||
+      data[1] != SYSEX_DEV) {
+    return;
+  }
+  uint16_t size = length - SYSEX_FRAME_SIZE;
+  int16_t needed = requestPayloadSize(data[2]);
+  if (needed < 0 || size < (uint16_t)needed) {
+    return;
+  }
+  if (hasPresetNumber(data[2]) && data[3] >= PRESET_COUNT) {
     return;
   }
   REQUEST_TYPES request = getRequestType(data);
-  uint8_t buffer[length - 4] = {};
+  // One byte more than the payload: a request without one has no empty
+  // buffer.
+  uint8_t buffer[size + 1] = {};
   stripSysexConstants(data, buffer, length);
 
   switch (request) {
   case SEND_CONTROLLER_PRESET_STATE: {
     receiveControllerState((ControllerState *)buffer);
-    receivePresetOptions(buffer, length - 4);
+    receivePresetOptions(buffer, size);
     uint8_t index = ((ControllerState *)buffer)->index;
     selectBank(index / 8);
     break;
@@ -62,8 +119,11 @@ void onSysexUSB(const uint8_t *data, uint16_t length, bool complete) {
     sendControllerPresetIds();
     break;
   }
+  // Its name shows on the tiles that point to it.
   case SEND_RACK_PRESET_STATE: {
     receiveRackState((RackState *)buffer);
+    updateNextionPresets();
+    updatePerfUser();
     break;
   }
   case REQUEST_RACK_PRESET_STATE: {
@@ -78,6 +138,7 @@ void onSysexUSB(const uint8_t *data, uint16_t length, bool complete) {
   case SEND_RACK_LOOP_NAMES: {
     receiveRackLoopNames((PresetName *)buffer);
     updateUI();
+    updatePerfUser();
     break;
   }
   case REQUEST_RACK_LOOP_NAMES: {
@@ -92,6 +153,14 @@ void onSysexUSB(const uint8_t *data, uint16_t length, bool complete) {
     reset();
     break;
   }
+  case REQUEST_VIEW_STATE: {
+    sendViewState(buffer[0]);
+    break;
+  }
+  case SEND_VIEW_STATE: {
+    receiveViewState(buffer, size);
+    break;
+  }
   }
   usbMIDI.send_now();
 }
@@ -102,12 +171,17 @@ void receiveControllerState(ControllerState *buffer) {
   sendControllerPresetIds();
 }
 
-// The options byte follows the preset. An older editor doesn't send it: the
-// stored options stay.
+// The options byte follows the preset, and the two bytes of its link (type,
+// target) follow that. An older editor doesn't send them: what is stored
+// stays.
 void receivePresetOptions(const uint8_t *buffer, uint16_t length) {
   uint8_t index = ((ControllerState *)buffer)->index;
   if (length > sizeof(ControllerState)) {
     setPresetOptions(index, buffer[sizeof(ControllerState)]);
+  }
+  if (length > sizeof(ControllerState) + sizeof(Link)) {
+    setPresetLink(index, linkOfBytes(buffer[sizeof(ControllerState) + 1],
+                                     buffer[sizeof(ControllerState) + 2]));
   }
   onPresetWritten(index);
 }
@@ -132,16 +206,51 @@ void sendRackPresetIds() {
   sendPresetIds(readRackPresetName, readRackBankName, RECEIVE_RACK_PRESET_IDS);
 }
 
-// The state, then the preset's options byte (an older editor ignores it).
+// The state, then the preset's options byte and its link (an older editor
+// ignores them).
 void sendControllerState(uint8_t index) {
   ControllerState controllerState = {};
-  uint8_t response[sizeof(ControllerState) + 1] = {};
+  uint8_t response[sizeof(ControllerState) + 1 + sizeof(Link)] = {};
+  Link link = presetLink(index);
   readControllerPreset(index, &controllerState.preset);
   readControllerBankName(index / 8, controllerState.bankName);
   controllerState.index = index;
   memcpy(response, &controllerState, sizeof(controllerState));
   response[sizeof(controllerState)] = isOnOffPreset(index) ? ON_OFF_OPTION : 0;
+  response[sizeof(controllerState) + 1] = linkTypeByte(link);
+  response[sizeof(controllerState) + 2] = link.target;
   sendResponse(response, RECEIVE_CONTROLLER_PRESET_STATE, sizeof(response));
+}
+
+// The view's number, then type and target of its 8 slots.
+void sendViewState(uint8_t view) {
+  if (view >= VIEW_COUNT) {
+    return;
+  }
+  uint8_t response[1 + sizeof(View)] = {};
+  response[0] = view;
+  for (uint8_t slot = 0; slot < VIEW_SLOTS; slot++) {
+    Link link = viewSlot(view, slot);
+    response[1 + slot * sizeof(Link)] = linkTypeByte(link);
+    response[2 + slot * sizeof(Link)] = link.target;
+  }
+  sendResponse(response, RECEIVE_VIEW_STATE, sizeof(response));
+}
+
+// The answer is the view as it is stored: a slot that can't be is empty.
+void receiveViewState(const uint8_t *buffer, uint16_t length) {
+  if (length < 1 + sizeof(View) || buffer[0] >= VIEW_COUNT) {
+    return;
+  }
+  uint8_t view = buffer[0];
+  View slots;
+  for (uint8_t slot = 0; slot < VIEW_SLOTS; slot++) {
+    slots[slot] = linkOfBytes(buffer[1 + slot * sizeof(Link)],
+                              buffer[2 + slot * sizeof(Link)]);
+  }
+  setView(view, slots);
+  sendViewState(view);
+  onViewWritten(view);
 }
 
 void sendRackState(uint8_t index) {
@@ -163,8 +272,8 @@ void reset() {
   PresetName rackBank = {};
   for (int i = 0; i < 128; i++) {
     const uint8_t program = i % 8;
+    // No toggle name: an On/Off preset that is on shows its name.
     snprintf(controllerPreset.presetName, sizeof(PresetName), "P%d", program);
-    snprintf(controllerPreset.toggleName, sizeof(PresetName), "T%d", program);
     writeControllerPreset(i, &controllerPreset);
 
     snprintf(rackPreset.presetName, 9, "RP%d", program);
@@ -179,7 +288,11 @@ void reset() {
     }
   }
   clearPedalState();
+  clearLinks();
+  clearFlow();
   resetSettings();
+  // The tempo is one of the settings: the taps and the clock go by it.
+  setupTap();
   selectBank(currentBank.index);
 }
 

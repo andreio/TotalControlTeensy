@@ -3,9 +3,12 @@
 #include "nextion_main.h"
 #include "settings.h"
 #include "ui.h"
+#include "view_page.h"
 #include <Arduino.h>
 
 double lastTapMs = 0;
+// The taps of this run have given no interval yet.
+bool firstInterval = true;
 int tapValue = 1000;
 bool tapSent = false;
 int tapTimeoutMs = 2000;
@@ -17,10 +20,17 @@ void setupTap() {
   tapValue = constrain(settings.beatMs, BEAT_MIN_MS, BEAT_MAX_MS);
 }
 
+// A run of taps ends when none comes for tapTimeoutMs. Its first interval is
+// the new tempo, whatever the old one was; the next ones are averaged in.
 void updateTap() {
   tapSent = false;
   double ms = millis();
-  if (lastTapMs) {
+  if (!lastTapMs) {
+    firstInterval = true;
+  } else if (firstInterval) {
+    tapValue = ms - lastTapMs;
+    firstInterval = false;
+  } else {
     tapValue = (tapValue + (ms - lastTapMs)) / 2;
   }
   lastTapMs = ms;
@@ -48,6 +58,7 @@ void sendTap() {
     NEXTION_PRINT("bpmT.txt=\"%d\"", beatsPerMinute());
     NEXTION_PRINT("beat.txt=\"%d ms\"", tapValue);
   }
+  updatePerfUserTempo();
 }
 
 void setTempo(int beatMs) {

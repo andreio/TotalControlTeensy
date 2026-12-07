@@ -1,5 +1,6 @@
 #include "quick_save.h"
 #include "confirm.h"
+#include "links.h"
 #include "nextion_main.h"
 #include "pedal_state.h"
 #include "presets.h"
@@ -9,12 +10,15 @@
 
 // The preset a question was about: the answer counts only for it.
 uint8_t askedPreset = 0;
+// The page Save was asked for on (main, perfLoops or perfUser): a question
+// goes back to it.
+uint8_t savePage = MAIN_PAGE;
 
-static void runQuickSave(bool confirmed);
+static bool runQuickSave(bool sceneConfirmed, bool rackConfirmed);
 
 static void onSaveConfirmed() {
   if (pedalState.activePreset == askedPreset) {
-    runQuickSave(true);
+    runQuickSave(true, true);
   }
 }
 
@@ -48,20 +52,25 @@ static bool isFullScene(const Loops loops) {
   return true;
 }
 
-// The other presets whose rack preset message points to this rack preset.
+static bool isRackLink(Link link, uint8_t rackPreset) {
+  return link.type == LINK_RACK && link.target == rackPreset;
+}
+
+// What else changes with this rack preset: the other presets that have a
+// Rack message for it or are linked to it, and the slots of the user views
+// that point to it.
 static uint8_t countRackPresetUsers(uint8_t rackPreset, uint8_t except) {
   uint8_t count = 0;
   for (uint8_t index = 0; index < PRESET_COUNT; index++) {
-    if (index == except) {
-      continue;
+    if (index != except && (isRackLink(presetLink(index), rackPreset) ||
+                            hasRackMessage(index, rackPreset))) {
+      count++;
     }
-    ControllerPreset preset;
-    readControllerPreset(index, &preset);
-    for (uint8_t i = 0; i < 8; i++) {
-      const Message *message = &preset.messages[i];
-      if (message->type == TCPC && message->rackPreset == rackPreset) {
+  }
+  for (uint8_t view = 0; view < VIEW_COUNT; view++) {
+    for (uint8_t slot = 0; slot < VIEW_SLOTS; slot++) {
+      if (isRackLink(viewSlot(view, slot), rackPreset)) {
         count++;
-        break;
       }
     }
   }
@@ -81,7 +90,7 @@ static void askNoFreeMessage(uint8_t index) {
   char title[32];
   presetLabel(index, label);
   snprintf(title, sizeof(title), "No free message on %s", label);
-  askConfirm(title, "All 8 messages are in use.", nullptr, nullptr, MAIN_PAGE);
+  askConfirm(title, "All 8 messages are in use.", nullptr, nullptr, savePage);
 }
 
 static void askFullScene(uint8_t index) {
@@ -91,7 +100,7 @@ static void askFullScene(uint8_t index) {
   snprintf(detail, sizeof(detail), "%s will set all 9 loops on or off.", label);
   askedPreset = index;
   askConfirm("Save as a full scene?", detail, onSaveConfirmed, nullptr,
-             MAIN_PAGE);
+             savePage);
 }
 
 static void askSharedRackPreset(uint8_t index, uint8_t rackPreset,
@@ -102,54 +111,58 @@ static void askSharedRackPreset(uint8_t index, uint8_t rackPreset,
   snprintf(detail, sizeof(detail), "Also changes %d preset%s", users,
            users == 1 ? "" : "s");
   askedPreset = index;
-  askConfirm(title, detail, onSaveConfirmed, nullptr, MAIN_PAGE);
+  askConfirm(title, detail, onSaveConfirmed, nullptr, savePage);
 }
 
-// Scene: all 9 loops as on/off. On/Off (on): only the dirty loops; the others
-// keep their entry. The target is, in this order: the first Loops message
-// with action Press, the rack preset of the first Rack message with action
-// Press (always all 9 loops), a new Loops message in the first free slot.
-static void runQuickSave(bool confirmed) {
+// Writes the live loops into the active scene, as on or off: all 9, but for
+// those an On/Off preset that is on holds, which keep their entry. The
+// target is, in this order: the first Loops message with action Press, the
+// rack preset of the first Rack message with action Press, a new Loops
+// message in the first free slot. Two things are asked first, unless
+// confirmed already: a Loops message that kept or toggled a loop becoming a
+// full scene, and a rack preset that others use too. Returns whether it
+// saved.
+static bool runQuickSave(bool sceneConfirmed, bool rackConfirmed) {
   if (!canQuickSave() || !dirtyLoops()) {
-    return;
+    return false;
   }
   uint8_t index = pedalState.activePreset;
   ControllerPreset *preset = &currentBank.presets[index % PRESETS_PER_BANK];
-  uint16_t loops = isOnOffPreset(index) ? dirtyLoops() : ALL_LOOPS;
+  uint16_t loops = ALL_LOOPS & ~ownedLoops();
 
   int8_t slot = findMessage(preset, TCCC);
   if (slot >= 0) {
     Message *message = &preset->messages[slot];
-    if (!confirmed && !isOnOffPreset(index) && !isFullScene(message->loops)) {
+    if (!sceneConfirmed && !isFullScene(message->loops)) {
       askFullScene(index);
-      return;
+      return false;
     }
     writeLiveLoops(message->loops, loops);
     writeControllerPreset(index, preset);
     onQuickSaved();
-    return;
+    return true;
   }
 
   slot = findMessage(preset, TCPC);
   if (slot >= 0) {
     uint8_t rackPreset = preset->messages[slot].rackPreset;
     uint8_t users = countRackPresetUsers(rackPreset, index);
-    if (!confirmed && users) {
+    if (!rackConfirmed && users) {
       askSharedRackPreset(index, rackPreset, users);
-      return;
+      return false;
     }
     RackPreset rack;
     readRackPreset(rackPreset, &rack);
-    writeLiveLoops(rack.loops, ALL_LOOPS);
+    writeLiveLoops(rack.loops, loops);
     writeRackPreset(rackPreset, &rack);
     onQuickSaved();
-    return;
+    return true;
   }
 
   slot = findFreeMessage(preset);
   if (slot < 0) {
     askNoFreeMessage(index);
-    return;
+    return false;
   }
   Message *message = &preset->messages[slot];
   *message = Message();
@@ -158,6 +171,21 @@ static void runQuickSave(bool confirmed) {
   writeLiveLoops(message->loops, loops);
   writeControllerPreset(index, preset);
   onQuickSaved();
+  return true;
 }
 
-void quickSave() { runQuickSave(false); }
+// Messages that wait for a Delay go out first, so that the loops saved are
+// those of the whole fire.
+void quickSave() {
+  flushFires();
+  savePage = nextionPage;
+  runQuickSave(false, false);
+}
+
+// The hold is the Yes to a full scene. A rack preset that others use is
+// still asked about, on the confirm page.
+bool quickSaveByFoot() {
+  flushFires();
+  savePage = nextionPage;
+  return runQuickSave(true, false);
+}

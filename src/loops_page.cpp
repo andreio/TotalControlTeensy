@@ -18,15 +18,19 @@ void editLoops(LOOP_TOGGLE *loops, bool rackPreset, const char *caption,
   loopsEdited = edited;
 }
 
-// A message's loop that it keeps shows as a dimmed name.
+// A message's loop that it keeps has a picture of its own (a toggle, which
+// the page can't show, looks the same).
 static void updateLoop(uint8_t i) {
   LOOP_TOGGLE toggle = editedLoops[i];
   bool keep = !loopsOfRackPreset && toggle != SET && toggle != UNSET;
-  NEXTION_PRINT("ls%d.picc=%d", i,
-                toggle == SET ? PIC_GEN_LOOPS_SHEET_LIT
-                              : PIC_GEN_LOOPS_SHEET_NORMAL);
-  NEXTION_PRINT("ls%d.pco=%d", i,
-                keep ? NEXTION_MUTED_COLOR : NEXTION_LOOP_COLOR);
+  if (keep) {
+    NEXTION_PRINT("ls%d.picc=%d", i, PIC_LOOPS_KEEP);
+  } else {
+    NEXTION_PRINT("ls%d.picc=%d", i,
+                  toggle == SET ? PIC_GEN_LOOPS_SHEET_LIT
+                                : PIC_GEN_LOOPS_SHEET_NORMAL);
+  }
+  NEXTION_PRINT("ls%d.pco=%d", i, NEXTION_LOOP_COLOR);
 }
 
 void showLoopsPage() {

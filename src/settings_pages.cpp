@@ -2,6 +2,7 @@
 #include "confirm.h"
 #include "midi_io.h"
 #include "nextion_main.h"
+#include "perf_pages.h"
 #include "rack.h"
 #include "settings.h"
 #include "storage.h"
@@ -91,6 +92,69 @@ void onMidiTouch(uint8_t id, bool pressed) {
     saveSettings();
     updateMidiPage();
     break;
+  case MIDI_TAE_BTN:
+    showPage(TAE_PAGE);
+    break;
+  }
+}
+
+// TAE page: the channel of the BOSS WAZA Tube Amp Expander and the CC of
+// each of its functions after RIG, which have to be the ones set in the TAE.
+// f0M, f0P, f0T .. f6M, f6P, f6T have the ids 7 .. 27.
+
+static void updateTaePage() {
+  if (nextionPage != TAE_PAGE) {
+    return;
+  }
+  NEXTION_PRINT("chT.txt=\"%d\"", settings.taeChannel);
+  for (uint8_t i = 0; i < sizeof(settings.taeCc); i++) {
+    if (settings.taeCc[i]) {
+      NEXTION_PRINT("f%dT.txt=\"%d\"", i, settings.taeCc[i]);
+    } else {
+      NEXTION_PRINT("f%dT.txt=\"OFF\"", i);
+    }
+  }
+}
+
+void showTaePage() { updateTaePage(); }
+
+static void stepTaeChannel(int8_t step) {
+  settings.taeChannel = constrain(settings.taeChannel + step, 1, 16);
+  saveSettings();
+  repeatTouch();
+  updateTaePage();
+}
+
+// OFF, 1-31, 64-95: the TAE takes no CC from 32 to 63.
+static void stepTaeCc(uint8_t function, int8_t step) {
+  uint8_t control = constrain(settings.taeCc[function] + step, 0, 95);
+  if (!isTaeCc(control)) {
+    control = step > 0 ? 64 : 31;
+  }
+  settings.taeCc[function] = control;
+  saveSettings();
+  repeatTouch();
+  updateTaePage();
+}
+
+void onTaeTouch(uint8_t id, bool pressed) {
+  if (pressed) {
+    if (id == TAE_CH_M || id == TAE_CH_P) {
+      stepTaeChannel(id == TAE_CH_P ? 1 : -1);
+    } else if (id >= TAE_F0_M && id <= TAE_F6_P) {
+      // Three ids per function: minus, plus and the text.
+      uint8_t function = (id - TAE_F0_M) / 3;
+      uint8_t part = (id - TAE_F0_M) % 3;
+      if (part < 2) {
+        stepTaeCc(function, part ? 1 : -1);
+      }
+    }
+    return;
+  }
+  if (id == TAE_BACK) {
+    showPage(MIDI_PAGE);
+  } else if (id == TAE_HOME) {
+    showHome();
   }
 }
 
@@ -142,7 +206,12 @@ static void updateDevicePage() {
     return;
   }
   NEXTION_PRINT("lpressT.txt=\"%d\"", settings.longPressMs);
-  NEXTION_PRINT("about.txt=\"Firmware %s\"", FIRMWARE_VERSION);
+  NEXTION_PRINT("dtapT.txt=\"%d\"", settings.doubleTapMs);
+  // The tile has the caption FIRMWARE.
+  NEXTION_PRINT("about.txt=\"%s\"", FIRMWARE_VERSION);
+  NEXTION_PRINT("pairs.picc=%d", settings.footPairs
+                                     ? PIC_GEN_DEVICE_SHEET_LIT
+                                     : PIC_GEN_DEVICE_SHEET_NORMAL);
 }
 
 void showDevicePage() { updateDevicePage(); }
@@ -156,15 +225,32 @@ static void stepLongPress(int8_t step) {
   updateDevicePage();
 }
 
+// How long a press waits for a second one, on presets with Double Tap
+// messages.
+static void stepDoubleTap(int8_t step) {
+  settings.doubleTapMs =
+      constrain(settings.doubleTapMs + step * DOUBLE_TAP_STEP_MS,
+                DOUBLE_TAP_MIN_MS, DOUBLE_TAP_MAX_MS);
+  saveSettings();
+  repeatTouch();
+  updateDevicePage();
+}
+
 void onDeviceTouch(uint8_t id, bool pressed) {
   if (pressed) {
     if (id == DEVICE_LPRESS_M || id == DEVICE_LPRESS_P) {
       stepLongPress(id == DEVICE_LPRESS_P ? 1 : -1);
+    } else if (id == DEVICE_DTAP_M || id == DEVICE_DTAP_P) {
+      stepDoubleTap(id == DEVICE_DTAP_P ? 1 : -1);
     }
     return;
   }
   if (id == DEVICE_RESET) {
     askConfirm("Factory reset?", "All presets and settings are erased.", reset,
                nullptr, DEVICE_PAGE);
+  } else if (id == DEVICE_PAIRS) {
+    settings.footPairs = !settings.footPairs;
+    saveSettings();
+    updateDevicePage();
   }
 }

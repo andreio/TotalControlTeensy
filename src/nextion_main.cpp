@@ -1,19 +1,46 @@
 #include "nextion_main.h"
+#include "assign_page.h"
 #include "confirm.h"
+#include "flow.h"
 #include "loops_page.h"
+#include "pedal_state.h"
+#include "perf_pages.h"
+#include "pick_page.h"
 #include "preset_editor.h"
 #include "rack_editor.h"
 #include "settings_pages.h"
+#include "tile_text.h"
 #include "ui.h"
+#include "view_page.h"
+#ifdef AMPLIFIRE_LINK
+#include "amplifire_pages.h"
+#endif
 
 // Long enough for the keyboard's report: 23, page, id, 8 characters, FF FF FF.
 uint8_t nextionBuffer[24] = {};
 uint8_t nextionBufferLength = 0;
+// The NTs in a row at the end of what was read: three end a message.
 uint8_t NTCount = 0;
 const uint8_t MAX_NT = 3;
+// More bytes came than a message has: the rest is dropped, up to its end.
+bool nextionBufferOverflow = false;
 
 // The page that reported last: the one before it is where the user came from.
 uint8_t shownPage = MAIN_PAGE;
+// The display starts on main and reports it, whatever page the pedal asked
+// for meanwhile. That report is not the user going to main: it must not
+// choose the Presets mode.
+bool displayStarting = true;
+
+// The pages the firmware has asked for that have not reported yet, and when
+// it asked last. Until its last one reports, a report is of a page that is
+// gone again already: it must not set the footswitch mode, nor be filled.
+uint8_t pagesAsked = 0;
+uint32_t pageAskedAt = 0;
+// A page that hasn't reported after this long won't.
+const uint32_t PAGE_TIMEOUT_MS = 500;
+// The display has sent something since power-on.
+bool displayAlive = false;
 
 // The touch being handled, and the ± button held down.
 uint8_t touchPage = 0;
@@ -29,28 +56,58 @@ void processNextionBuffer();
 void processNextionPage();
 void processNextionText();
 
+// The display doesn't show the page it was asked for: it says so, or the
+// page never reported. A display that is there but has no such page (an
+// older display project) would leave the footswitches in a mode it can't
+// show, and its touches unheard: Presets mode and main it is, kept for the
+// next power-on. Main itself has nothing to fall back to, and without a
+// display the footswitches go on as they are.
+static void onPageMissing() {
+  pagesAsked = 0;
+  if (!displayAlive || nextionPage == MAIN_PAGE) {
+    return;
+  }
+  closeConfirm();
+  closePresetEditor();
+  closeRackEditor();
+  closeViewEdit();
+  closeFlowEditor();
+  setFootswitchMode(PRESETS_MODE);
+  showPage(MAIN_PAGE);
+}
+
+// A message ends in three NTs in a row. A stray NT (a glitch on the idle line
+// reads as one) or a lost byte costs one message at most: the next three NTs
+// in a row put the reading back in step.
 void updateNextionBuffer() {
+  if (pagesAsked && millis() - pageAskedAt >= PAGE_TIMEOUT_MS) {
+    onPageMissing();
+  }
   while (NEXTION.available()) {
     uint8_t nextByte = NEXTION.read();
-    if (nextionBufferLength == sizeof(nextionBuffer)) { // noise
-      nextionBufferLength = 0;
-      NTCount = 0;
+    // No message starts with an NT: one in front of a message is noise, or
+    // what is left of a broken message.
+    if (nextByte == NT && !nextionBufferLength) {
+      continue;
     }
-    nextionBuffer[nextionBufferLength] = nextByte;
-    nextionBufferLength++;
-    if (nextByte == NT) {
-      NTCount++;
+    if (nextionBufferLength < sizeof(nextionBuffer)) {
+      nextionBuffer[nextionBufferLength++] = nextByte;
+    } else { // noise
+      nextionBufferOverflow = true;
     }
-    if (NTCount == MAX_NT) {
+    NTCount = nextByte == NT ? NTCount + 1 : 0;
+    if (NTCount < MAX_NT) {
+      continue;
+    }
+    if (!nextionBufferOverflow) {
       nextionBufferLength -= MAX_NT;
       processNextionBuffer();
-      nextionBufferLength = 0;
-      NTCount = 0;
-      for (uint8_t i = 0; i < sizeof(nextionBuffer); i++) {
-        nextionBuffer[i] = 0;
-      }
-      return;
     }
+    nextionBufferLength = 0;
+    NTCount = 0;
+    nextionBufferOverflow = false;
+    memset(nextionBuffer, 0, sizeof(nextionBuffer));
+    return;
   }
 }
 
@@ -65,17 +122,25 @@ static bool isStartupMessage() {
   return nextionBufferLength >= 3;
 }
 
+// The page is filled when it reports, as any page: a display that is up
+// already may show another one until then.
+void showModePage() {
+  displayStarting = true;
+  showPage(modePage());
+}
+
 // The display (re)started on main: what was open on it is gone.
 static void onDisplayRestarted() {
   closeConfirm();
   closePresetEditor();
   closeRackEditor();
   shownPage = MAIN_PAGE;
-  showMain();
+  showModePage();
 }
 
 void processNextionBuffer() {
   NEXTION_RETURN nextionReturn = (NEXTION_RETURN)nextionBuffer[0];
+  displayAlive = true;
   DEBUG_PRINTF("Nextion return: %d", nextionReturn);
   switch (nextionReturn) {
   case TOUCH_EVENT:
@@ -90,6 +155,11 @@ void processNextionBuffer() {
   case NEXTION_DISPLAY_INIT:
     if (isStartupMessage()) {
       onDisplayRestarted();
+    }
+    break;
+  case INVALID_PAGE:
+    if (pagesAsked) {
+      onPageMissing();
     }
     break;
   }
@@ -129,6 +199,35 @@ static void dispatchTouch(uint8_t page, uint8_t id, bool pressed) {
   case CONFIRM_PAGE:
     onConfirmTouch(id, pressed);
     break;
+  case PERF_LOOPS_PAGE:
+    onPerfLoopsTouch(id, pressed);
+    break;
+  case PERF_RACK_PAGE:
+    onPerfRackTouch(id, pressed);
+    break;
+  case TYPES_PAGE:
+    onTypesTouch(id, pressed);
+    break;
+  case PICK_PAGE:
+    onPickTouch(id, pressed);
+    break;
+  case TAE_PAGE:
+    onTaeTouch(id, pressed);
+    break;
+  case PERF_USER_PAGE:
+    onPerfUserTouch(id, pressed);
+    break;
+  case ASSIGN_PAGE:
+    onAssignTouch(id, pressed);
+    break;
+  case FLOW_PAGE:
+    onFlowTouch(id, pressed);
+    break;
+#ifdef AMPLIFIRE_LINK
+  default:
+    onAmplifireTouch(page, id, pressed);
+    break;
+#endif
   }
 }
 
@@ -155,15 +254,63 @@ void processNextionTouch() {
 // Fills the page that has just loaded, unless the user is leaving unsaved
 // edits: then the firmware asks first.
 static void onPageShown(uint8_t page, uint8_t previous) {
+  forgetTileFonts();
   if (page != CONFIRM_PAGE) {
     closeConfirm();
   }
+  if (page != FLOW_PAGE) {
+    closeFlowEditor();
+  }
+  // The view's Edit lasts over the pages that set its slots. From pick the
+  // way back is assign: the view right after pick is Home, which ends it as
+  // any other page does.
+  if ((page != PERF_USER_PAGE && page != ASSIGN_PAGE && page != PICK_PAGE) ||
+      (page == PERF_USER_PAGE && previous == PICK_PAGE)) {
+    closeViewEdit();
+  }
+  // Whichever page the user leaves a preset or a rack preset for, main or
+  // another: unsaved edits are asked about first.
   if (leavePresetEditor(page, previous) || leaveRackEditor(page, previous)) {
     return;
   }
+  // The performance page shown last is the footswitch mode, but for main:
+  // the firmware sets Presets mode before it shows main. Home on a setup
+  // page keeps the view: the display opens the view's page itself (`page
+  // sys1`). Should main show in another mode all the same, it is sent on.
   switch (page) {
   case MAIN_PAGE:
-    updateUI();
+    if (modePage() != MAIN_PAGE) {
+      showPage(modePage());
+    } else {
+      updateUI();
+    }
+    break;
+  case PERF_LOOPS_PAGE:
+    setFootswitchMode(LOOPS_MODE);
+    showPerfLoopsPage();
+    break;
+  case PERF_RACK_PAGE:
+    setFootswitchMode(RACK_MODE);
+    showPerfRackPage();
+    break;
+  case PERF_USER_PAGE:
+    setFootswitchMode(viewModeToShow());
+    showPerfUserPage();
+    break;
+  case ASSIGN_PAGE:
+    showAssignPage();
+    break;
+  case FLOW_PAGE:
+    showFlowPage();
+    break;
+  case TYPES_PAGE:
+    showTypesPage();
+    break;
+  case PICK_PAGE:
+    showPickPage();
+    break;
+  case TAE_PAGE:
+    showTaePage();
     break;
   case PRESETS_PAGE:
     showPresetsPage(previous);
@@ -200,6 +347,11 @@ static void onPageShown(uint8_t page, uint8_t previous) {
   case CONFIRM_PAGE:
     showConfirmPage();
     break;
+#ifdef AMPLIFIRE_LINK
+  default:
+    onAmplifirePageShown(page, previous);
+    break;
+#endif
   }
 }
 
@@ -207,8 +359,32 @@ void processNextionPage() {
   if (nextionBufferLength < 2) {
     return;
   }
+  uint8_t page = nextionBuffer[1];
+  // Of the pages asked for, only the last one counts. With none asked for,
+  // the display changed the page by itself (Home, Back, the keyboard).
+  if (pagesAsked) {
+    // The display is at work on them, one after the other.
+    pagesAsked--;
+    pageAskedAt = millis();
+    if (pagesAsked || page != nextionPage) {
+      return;
+    }
+  }
+  if (displayStarting) {
+    displayStarting = false;
+    if (page == MAIN_PAGE && modePage() != MAIN_PAGE) {
+      showPage(modePage());
+      return;
+    }
+  }
+  // The same page again while the confirm page is on its way (the display
+  // and the pedal both opened it): the question stays.
+  if (page == shownPage && page != CONFIRM_PAGE &&
+      nextionPage == CONFIRM_PAGE) {
+    return;
+  }
   uint8_t previous = shownPage;
-  shownPage = nextionBuffer[1];
+  shownPage = page;
   nextionPage = shownPage;
   repeating = false;
   DEBUG_PRINTF("Page %d shown, from %d\n", shownPage, previous);
@@ -241,12 +417,23 @@ void processNextionText() {
   case LOOP_NAMES_PAGE:
     onLoopNameText(id, text);
     break;
+#ifdef AMPLIFIRE_LINK
+  default:
+    onAmplifireText(pageNumber, id);
+    break;
+#endif
   }
 }
 
 void showPage(uint8_t page) {
   NEXTION_PRINT("page %d", page);
   nextionPage = page;
+  // It loads with its design fonts.
+  forgetTileFonts();
+  if (pagesAsked < 255) {
+    pagesAsked++;
+  }
+  pageAskedAt = millis();
 }
 
 void repeatTouch() {
@@ -279,16 +466,20 @@ void processNextionRepeat() {
   dispatchTouch(repeatPage, repeatId, true);
 }
 
-void escapeName(const char *name, char *text) {
-  for (uint8_t i = 0; i < sizeof(PresetName) - 1 && name[i]; i++) {
-    char c = name[i];
+void escapeText(const char *text, size_t length, char *escaped) {
+  for (size_t i = 0; i < length && text[i]; i++) {
+    char c = text[i];
     if (c == '"' || c == '\\') {
-      *text++ = '\\';
+      *escaped++ = '\\';
     }
     // The display's fonts are ASCII.
-    *text++ = c >= 0x20 && c <= 0x7e ? c : '?';
+    *escaped++ = c >= 0x20 && c <= 0x7e ? c : '?';
   }
-  *text = '\0';
+  *escaped = '\0';
+}
+
+void escapeName(const char *name, char *text) {
+  escapeText(name, sizeof(PresetName) - 1, text);
 }
 
 // Extra transmit buffer: a 4 KB block of a display upload fits without

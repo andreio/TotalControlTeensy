@@ -1,4 +1,6 @@
 #include "pedal_state.h"
+#include "flow.h"
+#include "links.h"
 #include "rack.h"
 #include "storage.h"
 #include "ui.h"
@@ -13,11 +15,15 @@ static void checkPedalState() {
   if (pedalState.bank >= BANK_COUNT) {
     pedalState.bank = 0;
   }
-  if (pedalState.activePreset >= PRESET_COUNT) {
+  // Only a scene is the active preset: an On/Off preset is on or off beside
+  // it, and a linked preset has its target's state.
+  if (pedalState.activePreset >= PRESET_COUNT ||
+      isPresetLinked(pedalState.activePreset) ||
+      isOnOffPreset(pedalState.activePreset)) {
     pedalState.hasActivePreset = 0;
   }
   for (uint8_t i = 0; i < PRESET_COUNT; i++) {
-    if (isPresetOn(i) && !isOnOffPreset(i)) {
+    if (isPresetOn(i) && (!isOnOffPreset(i) || isPresetLinked(i))) {
       setPresetOn(i, false);
     }
   }
@@ -27,6 +33,17 @@ static void checkPedalState() {
       pedalState.loopOwners[i] = 0;
     }
   }
+  if (pedalState.footswitchMode >= FOOTSWITCH_MODE_COUNT) {
+    pedalState.footswitchMode = PRESETS_MODE;
+  }
+  if (pedalState.rackPage >= RACK_PRESET_COUNT / PRESETS_PER_BANK) {
+    pedalState.rackPage = 0;
+  }
+  if (pedalState.rackToggle > RACK_PRESET_COUNT) {
+    pedalState.rackToggle = 0;
+  }
+  pedalState.rackToggleBefore &= ALL_LOOPS;
+  checkRackToggle();
 }
 
 void restorePedalState() {
@@ -34,7 +51,9 @@ void restorePedalState() {
     formatStateArea();
   }
   readPresetOptions(presetOptions);
+  loadLinks();
   readPedalState(&pedalState);
+  loadFlow();
   checkPedalState();
   selectBank(pedalState.bank);
   sendRackUpdate();
@@ -47,9 +66,15 @@ void clearPedalState() {
   writePresetOptions(presetOptions);
   uint16_t loops = pedalState.loops;
   uint8_t bank = pedalState.bank;
+  uint8_t footswitchMode = pedalState.footswitchMode;
+  uint8_t rackPage = pedalState.rackPage;
+  uint8_t flowPosition = pedalState.flowPosition;
   pedalState = PedalState();
   pedalState.loops = loops;
   pedalState.bank = bank;
+  pedalState.footswitchMode = footswitchMode;
+  pedalState.rackPage = rackPage;
+  pedalState.flowPosition = flowPosition;
   savePedalState();
 }
 

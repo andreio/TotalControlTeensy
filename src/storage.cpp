@@ -17,10 +17,34 @@ const uint32_t STATE_FORMAT_ADDRESS = 21128;
 const uint32_t PEDAL_STATE_ADDRESS = 21200;
 const uint32_t STATE_FORMAT = 0x31534354; // "TCS1"
 const uint32_t SETTINGS_ADDRESS = 22000;
+// In what was free until the links and user views came: two tables, each
+// behind its format marker. A table without its marker was never written (a
+// pedal that comes from an older firmware).
+// The preset links: 2 bytes per preset (type, target), 23004-23259.
+const uint32_t PRESET_LINKS_FORMAT_ADDRESS = 23000;
+const uint32_t PRESET_LINKS_ADDRESS = 23004;
+const uint32_t PRESET_LINKS_FORMAT = 0x314b4c54; // "TLK1"
+// The user views: 3 views of 8 slots of 2 bytes (type, target), 23504-23551.
+const uint32_t VIEWS_FORMAT_ADDRESS = 23500;
+const uint32_t VIEWS_ADDRESS = 23504;
+const uint32_t VIEWS_FORMAT = 0x31575654; // "TVW1"
+// The view flow: how many views (1-8), then 8 views, 23604-23612.
+const uint32_t FLOW_FORMAT_ADDRESS = 23600;
+const uint32_t FLOW_ADDRESS = 23604;
+const uint32_t FLOW_FORMAT = 0x314c4654; // "TFL1"
+const uint8_t FLOW_VIEWS = 8;
 const uint32_t RACK_PRESETS_ADDRESS = 50000;
 const uint32_t CONTROLLER_BANK_NAMES_ADDRESS = 60000;
 const uint32_t RACK_BANK_NAMES_ADDRESS = 62000;
 const uint32_t RACK_LOOP_NAMES_ADDRESS = 64000;
+
+// The pedal state may grow, at its end, into the zeroed rest of its area.
+static_assert(PEDAL_STATE_ADDRESS + sizeof(PedalState) <=
+                  STATE_AREA_ADDRESS + STATE_AREA_SIZE,
+              "The pedal state leaves its area");
+static_assert(PRESET_LINKS_ADDRESS + sizeof(Link) * PRESET_COUNT <=
+                  VIEWS_FORMAT_ADDRESS,
+              "The preset links reach the user views");
 
 static Adafruit_FRAM_SPI fram = Adafruit_FRAM_SPI(FRAM_CS);
 
@@ -46,7 +70,35 @@ static uint32_t nameAddress(uint32_t namesAddress, uint8_t index) {
   return namesAddress + sizeof(PresetName) * index;
 }
 
-void setupStorage() { fram.begin(); }
+// Which rack presets the Rack messages of each preset name, in RAM. Quick
+// Save counts who else uses a rack preset: reading all 128 presets for that
+// would stop the pedal for a moment. Bit i of rackMessages: message i is a
+// Rack message, and rackTargets has its rack preset.
+static uint8_t rackMessages[PRESET_COUNT] = {};
+static uint8_t rackTargets[PRESET_COUNT][8] = {};
+
+static void noteRackMessages(uint8_t index, const ControllerPreset *preset) {
+  if (index >= PRESET_COUNT) {
+    return;
+  }
+  rackMessages[index] = 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    const Message *message = &preset->messages[i];
+    if (message->type == TCPC) {
+      rackMessages[index] |= 1 << i;
+      rackTargets[index][i] = message->rackPreset;
+    }
+  }
+}
+
+void setupStorage() {
+  fram.begin();
+  ControllerPreset preset;
+  for (uint8_t i = 0; i < PRESET_COUNT; i++) {
+    readControllerPreset(i, &preset);
+    noteRackMessages(i, &preset);
+  }
+}
 
 // CONTROLLER PRESETS
 
@@ -56,6 +108,19 @@ void readControllerPreset(uint8_t index, ControllerPreset *preset) {
 
 void writeControllerPreset(uint8_t index, const ControllerPreset *preset) {
   writeFram(controllerPresetAddress(index), preset, sizeof(ControllerPreset));
+  noteRackMessages(index, preset);
+}
+
+bool hasRackMessage(uint8_t index, uint8_t rackPreset) {
+  if (index >= PRESET_COUNT) {
+    return false;
+  }
+  for (uint8_t i = 0; i < 8; i++) {
+    if ((rackMessages[index] & (1 << i)) && rackTargets[index][i] == rackPreset) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void readControllerBank(uint8_t bank, BankPresets presets) {
@@ -158,6 +223,64 @@ void readPedalState(PedalState *state) {
 
 void writePedalState(const PedalState *state) {
   writeFram(PEDAL_STATE_ADDRESS, state, sizeof(PedalState));
+}
+
+// PRESET LINKS AND USER VIEWS
+
+static bool hasFormat(uint32_t address, uint32_t format) {
+  uint32_t stored = 0;
+  readFram(address, &stored, sizeof(stored));
+  return stored == format;
+}
+
+bool readPresetLinks(Link *links) {
+  if (!hasFormat(PRESET_LINKS_FORMAT_ADDRESS, PRESET_LINKS_FORMAT)) {
+    return false;
+  }
+  readFram(PRESET_LINKS_ADDRESS, links, sizeof(Link) * PRESET_COUNT);
+  return true;
+}
+
+void writePresetLinks(const Link *links) {
+  writeFram(PRESET_LINKS_ADDRESS, links, sizeof(Link) * PRESET_COUNT);
+  writeFram(PRESET_LINKS_FORMAT_ADDRESS, &PRESET_LINKS_FORMAT,
+            sizeof(PRESET_LINKS_FORMAT));
+}
+
+void writePresetLink(uint8_t index, const Link *link) {
+  writeFram(PRESET_LINKS_ADDRESS + sizeof(Link) * index, link, sizeof(Link));
+}
+
+bool readViews(View *views) {
+  if (!hasFormat(VIEWS_FORMAT_ADDRESS, VIEWS_FORMAT)) {
+    return false;
+  }
+  readFram(VIEWS_ADDRESS, views, sizeof(View) * VIEW_COUNT);
+  return true;
+}
+
+void writeViews(const View *views) {
+  writeFram(VIEWS_ADDRESS, views, sizeof(View) * VIEW_COUNT);
+  writeFram(VIEWS_FORMAT_ADDRESS, &VIEWS_FORMAT, sizeof(VIEWS_FORMAT));
+}
+
+void writeView(uint8_t index, const View view) {
+  writeFram(VIEWS_ADDRESS + sizeof(View) * index, view, sizeof(View));
+}
+
+bool readFlow(uint8_t *count, uint8_t *views) {
+  if (!hasFormat(FLOW_FORMAT_ADDRESS, FLOW_FORMAT)) {
+    return false;
+  }
+  readFram(FLOW_ADDRESS, count, 1);
+  readFram(FLOW_ADDRESS + 1, views, FLOW_VIEWS);
+  return true;
+}
+
+void writeFlow(uint8_t count, const uint8_t *views) {
+  writeFram(FLOW_ADDRESS, &count, 1);
+  writeFram(FLOW_ADDRESS + 1, views, FLOW_VIEWS);
+  writeFram(FLOW_FORMAT_ADDRESS, &FLOW_FORMAT, sizeof(FLOW_FORMAT));
 }
 
 // SETTINGS

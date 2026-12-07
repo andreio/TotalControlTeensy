@@ -1,5 +1,6 @@
 #include "nextion_passthrough.h"
 #include "nextion_main.h"
+#include "rack_passthrough.h"
 #include "ui.h"
 
 const uint8_t TERMINATOR_LENGTH = 3; // NT NT NT ends every Nextion command
@@ -50,7 +51,7 @@ static bool displayRestarted(uint8_t data) {
 static void switchOff(const char *reason) {
   DEBUG_PRINTF("pass-through: off, %s\n", reason);
   state = RELAY_OFF;
-  showMain();
+  showModePage();
 }
 
 static void relayToDisplay() {
@@ -87,9 +88,13 @@ static void relayToHost() {
   }
 }
 
+bool isNextionPassthroughOn() { return state != RELAY_OFF; }
+
 bool processNextionPassthrough() {
   if (state == RELAY_OFF) {
-    if (!PASSTHROUGH_SERIAL.available()) {
+    // A rack upload can start between the rack relay's look at the port and
+    // this one: leave it for the rack relay's next look.
+    if (!PASSTHROUGH_SERIAL.available() || hostStartsRackUpload()) {
       return false;
     }
     DEBUG_PRINTLN("pass-through: on");

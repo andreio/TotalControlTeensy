@@ -11,6 +11,10 @@ void setupStorage();
 void readControllerPreset(uint8_t index, ControllerPreset *preset);
 void writeControllerPreset(uint8_t index, const ControllerPreset *preset);
 void readControllerBank(uint8_t bank, BankPresets presets);
+// The preset has a Rack message, on any action, for this rack preset. From
+// RAM, without a read of the FRAM: setupStorage and writeControllerPreset
+// keep it.
+bool hasRackMessage(uint8_t index, uint8_t rackPreset);
 void readControllerPresetName(uint8_t index, PresetName name);
 void readControllerBankName(uint8_t bank, PresetName name);
 void writeControllerBankName(uint8_t bank, const PresetName name);
@@ -37,6 +41,21 @@ void writePresetOptions(const uint8_t *options);
 void writePresetOption(uint8_t index, uint8_t option);
 void readPedalState(PedalState *state);
 void writePedalState(const PedalState *state);
+
+// The preset links (one per preset) and the 3 user views, a table each. A
+// read returns false, and reads nothing, while its table was never written:
+// writing the whole table is what marks it as written.
+bool readPresetLinks(Link *links);
+void writePresetLinks(const Link *links);
+void writePresetLink(uint8_t index, const Link *link);
+bool readViews(View *views);
+void writeViews(const View *views);
+void writeView(uint8_t index, const View view);
+
+// The view flow: how many views it has and the 8 places for them. As the
+// tables above: false while it was never written.
+bool readFlow(uint8_t *count, uint8_t *views);
+void writeFlow(uint8_t count, const uint8_t *views);
 
 void readSettings(Settings *settings);
 void writeSettings(const Settings *settings);

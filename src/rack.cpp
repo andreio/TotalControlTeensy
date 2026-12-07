@@ -4,6 +4,9 @@
 #include "storage.h"
 #include "ui.h"
 
+// What the rack was sent last. No loops value before the first time.
+static uint16_t sentLoops = 0xffff;
+
 uint16_t applyLoopToggles(uint16_t loops, const Loops toggles) {
   for (uint8_t i = 0; i < RACK_LOOP_COUNT; i++) {
     switch (toggles[i]) {
@@ -28,6 +31,7 @@ void setRackLoops(uint16_t loops) {
     return;
   }
   pedalState.loops = loops;
+  checkRackToggle();
   sendRackUpdate();
   savePedalState();
   updateNextionLoops();
@@ -44,6 +48,52 @@ void sendRackUpdate() {
                          CC_RACK_CHANNEL);
   MIDI.sendControlChange(CC_RACK_RECEIVE_2, pedalState.loops >> 5,
                          CC_RACK_CHANNEL);
+  sentLoops = pedalState.loops;
+}
+
+void sendRackChanges() {
+  if (pedalState.loops != sentLoops) {
+    sendRackUpdate();
+  }
+}
+
+// The live loops with a rack preset applied.
+static uint16_t rackPresetLoops(uint8_t index) {
+  RackPreset preset;
+  readRackPreset(index, &preset);
+  return applyLoopToggles(pedalState.loops, preset.loops);
+}
+
+void checkRackToggle() {
+  uint8_t toggled = pedalState.rackToggle;
+  if (toggled && rackPresetLoops(toggled - 1) != pedalState.loops) {
+    pedalState.rackToggle = 0;
+  }
+}
+
+void toggleRackLoops(uint8_t index) {
+  if (index >= RACK_PRESET_COUNT) {
+    return;
+  }
+  checkRackToggle();
+  if (pedalState.rackToggle == index + 1) {
+    pedalState.loops = pedalState.rackToggleBefore;
+    pedalState.rackToggle = 0;
+    return;
+  }
+  // From one toggled rack preset to the next, the loops to go back to stay.
+  if (!pedalState.rackToggle) {
+    pedalState.rackToggleBefore = pedalState.loops;
+  }
+  pedalState.loops = rackPresetLoops(index);
+  pedalState.rackToggle = index + 1;
+}
+
+void toggleRackPreset(uint8_t index) {
+  toggleRackLoops(index);
+  sendRackChanges();
+  savePedalState();
+  updateNextionLoops();
 }
 
 void readLoopName(uint8_t index, PresetName name) {

@@ -37,6 +37,8 @@ void showConfirmPage() {
   if (!confirmYes) {
     NEXTION_PRINT("vis askB1,0");
     NEXTION_PRINT("fill 332,190,112,41,12645");
+  } else {
+    NEXTION_PRINT("vis askB1,1");
   }
 }
 

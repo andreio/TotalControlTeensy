@@ -1,0 +1,153 @@
+#include "assign_page.h"
+#include "links.h"
+#include "nextion_main.h"
+#include "perf_pages.h"
+#include "pick_page.h"
+#include "ui.h"
+#include "view_page.h"
+
+// kS0-kS5 are the types in the order of LINK_TYPE. A preset's link has the
+// first three; kS3 (PRESET), kS4 (BANK) and kS5 (FUNC) are for a slot of a
+// view.
+const uint8_t LINK_TYPES = 3;
+const uint8_t SLOT_TYPES = 6;
+
+static Link *assigned = nullptr;
+static uint8_t assignTypes = LINK_TYPES;
+static char assignCaption[ASSIGN_CAPTION_SIZE] = "";
+static uint8_t assignReturnPage = MAIN_PAGE;
+static void (*assignChanged)() = nullptr;
+
+void openAssign(Link *link, bool slot, const char *caption, uint8_t returnPage,
+                void (*onChanged)()) {
+  assigned = link;
+  assignTypes = slot ? SLOT_TYPES : LINK_TYPES;
+  strlcpy(assignCaption, caption, sizeof(assignCaption));
+  assignReturnPage = returnPage;
+  assignChanged = onChanged;
+  showPage(ASSIGN_PAGE);
+}
+
+// The pick page lists rack presets and presets.
+static bool canPick() {
+  return assigned->type == LINK_RACK || assigned->type == LINK_PRESET;
+}
+
+// A loop and a rack preset can be on only while the switch is held.
+static bool canBeMomentary() {
+  return assigned->type == LINK_LOOP || assigned->type == LINK_RACK;
+}
+
+static void updateAssignTarget() {
+  char text[LINK_TEXT_SIZE];
+  char escaped[2 * LINK_TEXT_SIZE];
+  linkTargetText(*assigned, text);
+  escapeText(text, LINK_TEXT_SIZE - 1, escaped);
+  NEXTION_PRINT("tgtT.txt=\"%s\"", escaped);
+}
+
+// The type, the target, and PICK and MOMENTARY, which are hidden where they
+// don't apply.
+static void updateAssignPage() {
+  if (nextionPage != ASSIGN_PAGE || !assigned) {
+    return;
+  }
+  for (uint8_t i = 0; i < assignTypes; i++) {
+    NEXTION_PRINT("kS%d.picc=%d", i,
+                  assigned->type == i ? PIC_GEN_ASSIGN_SHEET_LIT
+                                      : PIC_GEN_ASSIGN_SHEET_NORMAL);
+  }
+  updateAssignTarget();
+  NEXTION_PRINT("vis pickBtn,%d", canPick() ? 1 : 0);
+  NEXTION_PRINT("vis mom,%d", canBeMomentary() ? 1 : 0);
+  if (canBeMomentary()) {
+    NEXTION_PRINT("mom.picc=%d", assigned->momentary
+                                     ? PIC_GEN_ASSIGN_SHEET_LIT
+                                     : PIC_GEN_ASSIGN_SHEET_NORMAL);
+  }
+}
+
+// The types that only a slot can be are shown or hidden here, each said
+// outright: the page may load with them either way.
+void showAssignPage() {
+  if (nextionPage != ASSIGN_PAGE || !assigned) {
+    return;
+  }
+  NEXTION_PRINT("topF0.txt=\"%s\"", assignCaption);
+  for (uint8_t i = LINK_TYPES; i < SLOT_TYPES; i++) {
+    NEXTION_PRINT("vis kS%d,%d", i, i < assignTypes ? 1 : 0);
+  }
+  updateAssignPage();
+}
+
+// Another type starts from its first target, not momentary.
+static void setAssignType(uint8_t type) {
+  if (type >= assignTypes || assigned->type == type) {
+    return;
+  }
+  assigned->type = type;
+  assigned->target = 0;
+  assigned->momentary = 0;
+  assignChanged();
+  updateAssignPage();
+}
+
+static void toggleMomentary() {
+  if (!canBeMomentary()) {
+    return;
+  }
+  assigned->momentary = !assigned->momentary;
+  assignChanged();
+  updateAssignPage();
+}
+
+// Round and round: after the last target comes the first.
+static void stepAssignTarget(int8_t step) {
+  uint8_t count = linkTargetCount(assigned->type);
+  if (!count) {
+    return;
+  }
+  assigned->target = (count + assigned->target + step) % count;
+  assignChanged();
+  repeatTouch();
+  updateAssignTarget();
+}
+
+void onAssignTouch(uint8_t id, bool pressed) {
+  if (!assigned) {
+    return;
+  }
+  if (pressed) {
+    if (id == ASSIGN_TGT_M || id == ASSIGN_TGT_P) {
+      stepAssignTarget(id == ASSIGN_TGT_P ? 1 : -1);
+    }
+    return;
+  }
+  switch (id) {
+  case ASSIGN_BACK:
+    showPage(assignReturnPage);
+    break;
+  // Home is the end of setting a view's slots, if that is what this was.
+  case ASSIGN_HOME:
+    closeViewEdit();
+    showHome();
+    break;
+  case ASSIGN_K_S0:
+  case ASSIGN_K_S1:
+  case ASSIGN_K_S2:
+  case ASSIGN_K_S3:
+  case ASSIGN_K_S4:
+  case ASSIGN_K_S5:
+    setAssignType(id - ASSIGN_K_S0);
+    break;
+  case ASSIGN_MOM:
+    toggleMomentary();
+    break;
+  case ASSIGN_PICK_BTN:
+    if (canPick()) {
+      openPick(assigned->type == LINK_RACK, &assigned->target, ASSIGN_PAGE,
+               assignChanged);
+    }
+    break;
+  }
+}

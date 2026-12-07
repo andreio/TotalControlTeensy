@@ -8,7 +8,8 @@
 // stays free for debug output, and the relay reports there what it does.
 //
 // - The first byte the host sends on the port switches the relay on; while it
-//   is on, the controller leaves the display alone.
+//   is on, the controller leaves the display alone. The one exception is the
+//   start of a rack update, which the rack's relay takes (rack_passthrough.h).
 // - Nothing is done about baud rates. The display runs at NEXTION_BAUD, so an
 //   upload has to ask for that baud. The USB side's baud doesn't matter.
 // - After an upload the display restarts and prints its startup message. That
@@ -21,3 +22,4 @@ const uint32_t PASSTHROUGH_IDLE_MS = 15000;
 
 // Returns true while the relay is on (the rest of loop() must not run).
 bool processNextionPassthrough();
+bool isNextionPassthroughOn();
