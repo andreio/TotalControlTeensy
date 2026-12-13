@@ -4,6 +4,9 @@
 #include "perf_pages.h"
 #include "storage.h"
 #include "ui.h"
+#ifdef AMPLIFIRE_LINK
+#include "amplifire_pages.h"
+#endif
 
 static bool pickRack = false;
 // Which 8 the page shows.
@@ -99,4 +102,13 @@ void onPickTouch(uint8_t id, bool pressed) {
     pickChanged();
     showPage(pickReturnPage);
   }
+}
+
+bool isPickingPage(uint8_t page) {
+#ifdef AMPLIFIRE_LINK
+  if (isAmplifirePickPage(page)) {
+    return true;
+  }
+#endif
+  return page == PICK_PAGE;
 }

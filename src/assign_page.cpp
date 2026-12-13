@@ -1,16 +1,21 @@
 #include "assign_page.h"
 #include "links.h"
+#include "nam_actions.h"
 #include "nextion_main.h"
 #include "perf_pages.h"
 #include "pick_page.h"
 #include "ui.h"
 #include "view_page.h"
+#ifdef AMPLIFIRE_LINK
+#include "amplifire_pages.h"
+#endif
 
-// kS0-kS5 are the types in the order of LINK_TYPE. A preset's link has the
-// first three; kS3 (PRESET), kS4 (BANK) and kS5 (FUNC) are for a slot of a
+// kS0-kS8 are the types in the order of LINK_TYPE. A preset's link has the
+// first three; kS3 (PRESET), kS4 (BANK), kS5 (FUNC) and the NAMplifire's
+// kS6 (NAM BLOCK), kS7 (NAM PRESET) and kS8 (NAM FUNC) are for a slot of a
 // view.
 const uint8_t LINK_TYPES = 3;
-const uint8_t SLOT_TYPES = 6;
+const uint8_t SLOT_TYPES = 9;
 
 static Link *assigned = nullptr;
 static uint8_t assignTypes = LINK_TYPES;
@@ -28,14 +33,28 @@ void openAssign(Link *link, bool slot, const char *caption, uint8_t returnPage,
   showPage(ASSIGN_PAGE);
 }
 
-// The pick page lists rack presets and presets.
+// The pick page lists rack presets and presets; the NAMplifire's pages, with
+// the link, its blocks, presets and functions.
 static bool canPick() {
+#ifdef AMPLIFIRE_LINK
+  if (assigned->type == LINK_NAM_BLOCK || assigned->type == LINK_NAM_PRESET ||
+      assigned->type == LINK_NAM_FUNCTION) {
+    return true;
+  }
+#endif
   return assigned->type == LINK_RACK || assigned->type == LINK_PRESET;
 }
 
-// A loop and a rack preset can be on only while the switch is held.
+// A loop, a rack preset and a NAMplifire block can be on only while the
+// switch is held.
 static bool canBeMomentary() {
-  return assigned->type == LINK_LOOP || assigned->type == LINK_RACK;
+  return assigned->type == LINK_LOOP || assigned->type == LINK_RACK ||
+         assigned->type == LINK_NAM_BLOCK;
+}
+
+// A NAMplifire block is one that can be switched on and off.
+static bool isTarget(uint8_t type, uint8_t target) {
+  return type != LINK_NAM_BLOCK || namOnParam(target) >= 0;
 }
 
 static void updateAssignTarget() {
@@ -85,8 +104,12 @@ static void setAssignType(uint8_t type) {
   if (type >= assignTypes || assigned->type == type) {
     return;
   }
+  uint8_t target = 0;
+  while (target < linkTargetCount(type) && !isTarget(type, target)) {
+    target++;
+  }
   assigned->type = type;
-  assigned->target = 0;
+  assigned->target = target;
   assigned->momentary = 0;
   assignChanged();
   updateAssignPage();
@@ -107,10 +130,37 @@ static void stepAssignTarget(int8_t step) {
   if (!count) {
     return;
   }
-  assigned->target = (count + assigned->target + step) % count;
+  uint8_t target = assigned->target;
+  for (uint8_t i = 0; i < count; i++) {
+    target = (count + target + step) % count;
+    if (isTarget(assigned->type, target)) {
+      break;
+    }
+  }
+  assigned->target = target;
   assignChanged();
   repeatTouch();
   updateAssignTarget();
+}
+
+static void pickTarget() {
+  switch (assigned->type) {
+#ifdef AMPLIFIRE_LINK
+  case LINK_NAM_BLOCK:
+    pickAmpBlock(&assigned->target, ASSIGN_PAGE, assignChanged);
+    return;
+  case LINK_NAM_PRESET:
+    pickAmpPreset(&assigned->target, ASSIGN_PAGE, assignChanged);
+    return;
+  case LINK_NAM_FUNCTION:
+    pickAmpFunction(&assigned->target, ASSIGN_PAGE, assignChanged);
+    return;
+#endif
+  default:
+    openPick(assigned->type == LINK_RACK, &assigned->target, ASSIGN_PAGE,
+             assignChanged);
+    return;
+  }
 }
 
 void onAssignTouch(uint8_t id, bool pressed) {
@@ -140,13 +190,18 @@ void onAssignTouch(uint8_t id, bool pressed) {
   case ASSIGN_K_S5:
     setAssignType(id - ASSIGN_K_S0);
     break;
+  // The NAMplifire's kinds came later: their ids follow mom's.
+  case ASSIGN_K_S6:
+  case ASSIGN_K_S7:
+  case ASSIGN_K_S8:
+    setAssignType(LINK_NAM_BLOCK + id - ASSIGN_K_S6);
+    break;
   case ASSIGN_MOM:
     toggleMomentary();
     break;
   case ASSIGN_PICK_BTN:
     if (canPick()) {
-      openPick(assigned->type == LINK_RACK, &assigned->target, ASSIGN_PAGE,
-               assignChanged);
+      pickTarget();
     }
     break;
   }
