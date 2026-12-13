@@ -5,6 +5,14 @@
 
 #include "fixtures.h"
 #include "nam_actions.h"
+#include <amplifire_params.h>
+
+// The harness is not linked with the firmware: the packing is read here
+// again, 7, 7 and 2 bits.
+static uint16_t unpacked(const Message &m, int at) {
+  return (uint16_t)((m.loops[at] & 0x7f) | (m.loops[at + 1] & 0x7f) << 7 |
+                    (m.loops[at + 2] & 0x03) << 14);
+}
 
 static void step(Pedal &p, uint8_t id) {
   p.touchDown(id);
@@ -75,9 +83,9 @@ SCENARIO("nam pages: a NAM message, from LOAD to TOGGLE, and its summary") {
   CHECK_EQ(stored.type, NAM_TYPE);
   CHECK_EQ(stored.action, PRESS);
   CHECK_EQ(stored.omni, NAM_PARAM_TOGGLE);
-  CHECK_EQ(namParamId(stored), namIdOf(namOnParam(0)));
-  CHECK_EQ(namValueA(stored), 0);
-  CHECK_EQ(namValueB(stored), 1);
+  CHECK_EQ(unpacked(stored, 0), afp::kParams[0].id16); // gate.on
+  CHECK_EQ((int16_t)unpacked(stored, 3), 0);
+  CHECK_EQ((int16_t)unpacked(stored, 6), 1);
   // A step; and back to LOAD, the steppers again.
   p.touch(PRESET_MSG0);
   p.open(MESSAGE_PAGE);

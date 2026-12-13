@@ -185,9 +185,12 @@ everything goes over the link above, by parameter index, so it needs a pedal who
 - **The NAMplifire view**, the fourth view (FOOTSWITCH_MODE 6, NAMPLIFIRE), on page `perfUser`
   like Views 1-3: in the view flow and in a Mode message. It starts as Preset -, Preset +, Comp,
   Drive, Mod, Delay, Reverb, Tuner, and is set slot by slot as the other views are (EDIT, or the
-  web editor). Its header says NAMPLIFIRE and the pedal's preset: `NAMPLIFIRE 012 CLEAN`. In the
-  flow editor it has no tile of its own: VIEW 3 pressed again on the block it has just filled
-  makes that block the NAMplifire view (NAMPLIF. in the block; the hint says so), and again VIEW 3.
+  web editor). Its header says NAMPLIFIRE (`viewT`); where the other views have the bank and the
+  loops it has LEARN (`learnB`) and a line (`learnT`) with the pedal's preset, `012 CLEAN TONE`
+  (NO NAMPLIFIRE without a ready link), or what learn says. In the flow editor it has no tile of
+  its own: VIEW 3 pressed again on the block it has just filled makes that block the NAMplifire
+  view (NAM VIEW in the block, which holds 8 characters; the hint says so), and again VIEW 3. The
+  assign page names its slots `NAMPLIFIRE SW 5`.
 - **LEARN** on the NAMplifire view: change something on the pedal, then press the switch that
   should do it (below).
 
@@ -254,15 +257,19 @@ changes.
 ### LEARN
 
 1. On the NAMplifire view, LEARN (`learnB`) starts it; a second touch, or 20 s without anything
-   learned, stops it.
+   learned, stops it. LEARN is lit while it learns. Leaving the view doesn't stop it: a value
+   set on Total Control's NAMplifire pages is learned too.
 2. When it starts, every value is read again (GETN), so that what each one was before a change is
    known.
 3. Meanwhile it watches POLL's events (1, a parameter changed on the pedal; 2, a preset) and
    `namNoteChange` (Total Control's own NAMplifire pages changed a value): the last of these is
    what it learned. A parameter that changes again and again (a knob turned) keeps what it was
-   before the first change. The status line (`learnT`) says what to do (`CHANGE A BLOCK, A PRESET
-   OR A VALUE`) and then what it learned: `DELAY ON: PRESS A SWITCH`, `PRESET 012 CLEAN: PRESS A
-   SWITCH`, `DELAY WET LEVEL: PRESS A SWITCH`.
+   before the first change. The line (`learnT`, orange meanwhile) says what to do (`CHANGE A
+   VALUE OR PRESET`) and then what it learned: `DELAY ON: PRESS A SWITCH`, `012 LEAD: PRESS A
+   SWITCH`, `DELA WET LEV: PRESS A SW`. Every text is made to fit the line, 32 characters and
+   196 px of dinc24: the first of a title's forms that fits is taken (`DELAY WET LEVEL`, `DELA
+   WET LEVEL`, `DELA WET LEV`; `PRESET 012 LEAD`, `012 LEAD`, `PRESET 012`), with the end
+   shortened to `: PRESS A SW` if need be, and the last cut when none fits.
 4. A footswitch pressed in the NAMplifire view then gets it (`namLearnPress`):
    - a block's "on": the slot becomes `LINK_NAM_BLOCK` of that block;
    - a preset: `LINK_NAM_PRESET` of it;
@@ -271,9 +278,10 @@ changes.
      reset gives it, `P3`) gets one Press message: PARAM_TOGGLE with A the value before and B the
      value after, or PARAM_SET to the value after when the one before is not known; it is named
      from the parameter, 8 characters (`DELA WET`), and the slot becomes `LINK_PRESET` of it.
-     Without an empty preset nothing is assigned and the status line says so.
-5. The press is learn's: it fires nothing, also while nothing is learned yet. Learn then stops,
-   and the status line says for 3 s what the switch does now (`SW 3: DELAY`).
+     Without an empty preset nothing is assigned and the line says so (`NO EMPTY PRESET: NOT SET`).
+5. The press is learn's: it fires nothing, also while nothing is learned yet. A touch on a tile
+   of the view is the same as its footswitch. Learn then stops, and the line says for 3 s what
+   the switch does now (`SW 3: DELAY`, `SW 4: B15 H DELA WET`); then the preset again.
 
 ### For the tests
 

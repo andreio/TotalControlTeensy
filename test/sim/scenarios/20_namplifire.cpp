@@ -313,7 +313,10 @@ SCENARIO("nam: the NAMplifire view without a link: its labels, dark, and a press
   for (int i = 0; i < 8; i++) {
     CHECK_EQ(p.display.attr("fs" + std::to_string(i) + ".picc"), DARK);
   }
-  CHECK_EQ(p.display.text("learnT"), "");
+  CHECK_EQ(p.display.text("learnT"), "NO NAMPLIFIRE");
+  CHECK(p.display.visible("learnT"));
+  CHECK(p.display.visible("learnB"));
+  CHECK(!p.display.visible("bankT"));
   p.mark();
   for (int sw = 1; sw <= 8; sw++) {
     p.press(sw);
@@ -380,9 +383,9 @@ SCENARIO("nam: the flow editor: VIEW 3 again makes its block the NAMplifire view
   CHECK_EQ(p.display.page(), FLOW_PAGE);
   p.press(6);
   CHECK_EQ(flowBlocks(p), "PRESETS VIEW 3 []");
-  CHECK_EQ(p.display.text("hint"), "VIEW 3 AGAIN: NAMPLIFIRE");
+  CHECK_EQ(p.display.text("hint"), "VIEW 3 AGAIN: NAM VIEW");
   p.press(6);
-  CHECK_EQ(flowBlocks(p), "PRESETS NAMPLIF. []");
+  CHECK_EQ(flowBlocks(p), "PRESETS NAM VIEW []");
   CHECK_EQ(storedFlow(p), "02 00 06");
   CHECK_EQ(p.display.text("hint"), "VIEW 3 AGAIN: VIEW 3");
   p.press(6);
@@ -391,7 +394,7 @@ SCENARIO("nam: the flow editor: VIEW 3 again makes its block the NAMplifire view
   CHECK_EQ(storedFlow(p), "02 00 06");
   // Another pick: VIEW 3 is a new block again.
   p.press(2);
-  CHECK_EQ(flowBlocks(p), "PRESETS NAMPLIF. LOOPS []");
+  CHECK_EQ(flowBlocks(p), "PRESETS NAM VIEW LOOPS []");
   CHECK_EQ(p.display.text("hint"), "PICK WHAT COMES NEXT");
   p.press(6);
   CHECK_EQ(storedFlow(p), "04 00 06 01 05");
@@ -486,7 +489,8 @@ SCENARIO("nam: the NAMplifire view follows the pedal: blocks lit, its preset, na
   std::string sent = serve(p, nam);
   CHECK_EQ(sent, "GETN 27 1, GETN 65 1, GETN 116 1, GETN 259 1, GETN 289 1, GETN 531 1, "
                  "LIST 8 4");
-  CHECK_EQ(p.display.text("viewT"), "NAMPLIFIRE 012 Clean \"Q\"");
+  CHECK_EQ(p.display.text("viewT"), "NAMPLIFIRE");
+  CHECK_EQ(p.display.text("learnT"), "012 Clean \"Q\"");
   CHECK_EQ(p.display.attr("fs0.picc"), DARK);
   CHECK_EQ(p.display.attr("fs2.picc"), LIT);
   CHECK_EQ(p.display.attr("fs3.picc"), DARK);
@@ -516,20 +520,21 @@ SCENARIO("nam: the NAMplifire view follows the pedal: blocks lit, its preset, na
   p.press(2);
   sent = serve(p, nam);
   CHECK_EQ(sent.substr(0, 16), "LOAD 12, LOAD 13");
-  CHECK_EQ(p.display.text("viewT"), "NAMPLIFIRE 014");
+  CHECK_EQ(p.display.text("learnT"), "014");
   p.mark();
   // A preset loaded on the pedal: the blocks of the preset are read again,
   // the tuner (a setting) is not.
   p.namEvent(2, 0, 8);
   sent = serve(p, nam);
   CHECK_EQ(sent, "GETN 27 1, GETN 65 1, GETN 116 1, GETN 259 1, GETN 289 1");
-  CHECK_EQ(p.display.text("viewT"), "NAMPLIFIRE 009 Rhythm");
+  CHECK_EQ(p.display.text("learnT"), "009 Rhythm");
   // Preset -: from 8 to 7.
   p.press(1);
   CHECK_EQ(p.namSent(), "LOAD 7");
   // A link that goes away: the labels, dark.
   p.namLink(false);
   CHECK_EQ(p.display.text("viewT"), "NAMPLIFIRE");
+  CHECK_EQ(p.display.text("learnT"), "NO NAMPLIFIRE");
   CHECK_EQ(p.display.attr("fs2.picc"), DARK);
   CHECK_EQ(p.display.text("fs2"), blockLabel("comp"));
 }
@@ -571,8 +576,8 @@ SCENARIO("nam: learn assigns a block, a preset, and a value as a new preset") {
   p.namLink(true, 0);
   serve(p, nam);
   p.namLearn(true);
-  CHECK_EQ(p.namLearnLine(), "CHANGE A BLOCK, A PRESET OR A VALUE");
-  CHECK_EQ(p.display.text("learnT"), "CHANGE A BLOCK, A PRESET OR A VALUE");
+  CHECK_EQ(p.namLearnLine(), "CHANGE A VALUE OR PRESET");
+  CHECK_EQ(p.display.text("learnT"), "CHANGE A VALUE OR PRESET");
   // Every value is read now.
   std::string sent = serve(p, nam);
   CHECK(sent.find("GETN 0 29, GETN 29 29") == 0);
@@ -582,7 +587,7 @@ SCENARIO("nam: learn assigns a block, a preset, and a value as a new preset") {
   p.press(3);
   CHECK_EQ(p.namSent(), "");
   CHECK_EQ(p.framWrites(), "");
-  CHECK_EQ(p.namLearnLine(), "CHANGE A BLOCK, A PRESET OR A VALUE");
+  CHECK_EQ(p.namLearnLine(), "CHANGE A VALUE OR PRESET");
 
   // A block switched on the pedal.
   p.namEvent(1, param("delay.on"), 1);
@@ -597,16 +602,17 @@ SCENARIO("nam: learn assigns a block, a preset, and a value as a new preset") {
   // Learn is over: a press is the slot's again.
   p.press(8);
   CHECK_EQ(serve(p, nam), "SET 259 0");
+  // After 3 s the line has the pedal's preset again.
   p.run(3100);
-  CHECK_EQ(p.namLearnLine(), "");
-  CHECK_EQ(p.display.text("learnT"), "");
+  CHECK_EQ(p.namLearnLine(), "001");
+  CHECK_EQ(p.display.text("learnT"), "001");
 
   // A preset chosen on the pedal.
   p.namLearn(true);
   serve(p, nam);
   p.namEvent(2, 0, 9);
   serve(p, nam);
-  CHECK_EQ(p.namLearnLine(), "PRESET 010 LEAD: PRESS A SWITCH");
+  CHECK_EQ(p.namLearnLine(), "010 LEAD: PRESS A SWITCH");
   p.press(1);
   CHECK_EQ(slotBytes(p, 3, 0), "07 09");
   CHECK_EQ(p.namLearnLine(), "SW 1: PRESET 010 LEAD");
@@ -620,7 +626,8 @@ SCENARIO("nam: learn assigns a block, a preset, and a value as a new preset") {
   serve(p, nam);
   p.namNote(param("delay.mix"), 40);
   p.namNote(param("delay.mix"), 55);
-  CHECK_EQ(p.namLearnLine(), "DELAY WET LEVEL: PRESS A SWITCH");
+  // Its forms that fit the line: DELAY WET LEVEL and DELA WET LEVEL don't.
+  CHECK_EQ(p.namLearnLine(), "DELA WET LEV: PRESS A SW");
   p.mark();
   p.press(4);
   CHECK_EQ(p.namSent(), "");
@@ -632,7 +639,7 @@ SCENARIO("nam: learn assigns a block, a preset, and a value as a new preset") {
   for (int i = 1; i < 8; i++) {
     CHECK_EQ(made.messages[i].type, NONE_TYPE);
   }
-  CHECK_EQ(p.namLearnLine(), "SW 4: B15 H DELAY WET LEVEL");
+  CHECK_EQ(p.namLearnLine(), "SW 4: B15 H DELA WET");
   CHECK_EQ(p.display.text("fs3"), "DELA WET");
   // Pressed, it toggles between the two.
   p.press(4);
@@ -664,17 +671,29 @@ SCENARIO("nam: learn without an empty preset assigns nothing, and stops by itsel
   p.namEvent(1, param("delay.mix"), 50);
   p.mark();
   p.press(2);
-  CHECK_EQ(p.namLearnLine(), "NO EMPTY PRESET: NOTHING ASSIGNED");
+  CHECK_EQ(p.namLearnLine(), "NO EMPTY PRESET: NOT SET");
   CHECK_EQ(slotBytes(p, 3, 1), "08 01");
   CHECK_EQ(p.framWrites(), "");
   // Nothing learned for 20 s: learn stops.
   p.namLearn(true);
   p.run(19000);
-  CHECK_EQ(p.namLearnLine(), "CHANGE A BLOCK, A PRESET OR A VALUE");
+  CHECK_EQ(p.namLearnLine(), "CHANGE A VALUE OR PRESET");
   p.run(1500);
-  CHECK_EQ(p.namLearnLine(), "");
-  // A touch on LEARN again stops it at once.
-  p.namLearn(true);
-  p.namLearn(false);
-  CHECK_EQ(p.namLearnLine(), "");
+  CHECK_EQ(p.namLearnLine(), "001");
+  // A touch on LEARN starts it, and again stops it; LEARN is lit meanwhile.
+  p.touch(PERF_USER_LEARN_B);
+  CHECK_EQ(p.namLearnLine(), "CHANGE A VALUE OR PRESET");
+  CHECK_EQ(p.display.attr("learnB.picc"), pic(PIC_PERFUSER_NAM_LIT));
+  CHECK_EQ(p.display.attr("learnT.pco"), "64325");
+  p.touch(PERF_USER_LEARN_B);
+  CHECK_EQ(p.namLearnLine(), "001");
+  CHECK_EQ(p.display.attr("learnB.picc"), pic(PIC_PERFUSER_NAM));
+  // Learn goes on when the view goes, and stops by itself there too.
+  p.touch(PERF_USER_LEARN_B);
+  p.open(MENU_PAGE);
+  CHECK_EQ(p.namLearnLine(), "CHANGE A VALUE OR PRESET");
+  p.run(20100);
+  CHECK_EQ(p.namLearnLine(), "001");
+  p.home();
+  CHECK_EQ(p.display.attr("learnB.picc"), pic(PIC_PERFUSER_NAM));
 }

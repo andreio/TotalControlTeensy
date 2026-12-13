@@ -1,5 +1,4 @@
 #include "perf_pages.h"
-#include "amplifire_params.h"
 #include "flow.h"
 #include "links.h"
 #include "nam_actions.h"
@@ -90,29 +89,18 @@ void updateViewName() {
                 footswitchModeLabel(pedalState.footswitchMode));
 }
 
-// "NAMPLIFIRE 012 CLEAN": the pedal's preset numbered as the NAMplifire
-// does, 1-128, and its name once it is known.
+// viewT says NAMPLIFIRE; learnT the pedal's preset, or what learn says
+// (orange while it learns).
 void updateNamHeader() {
   if (nextionPage != PERF_USER_PAGE || pedalState.footswitchMode != NAM_MODE) {
     return;
   }
-  char text[LINE_TEXT_SIZE];
   char escaped[2 * LINE_TEXT_SIZE];
-  int16_t preset = namPreset();
-  char name[afp::kNameLen + 1] = "";
-  if (preset < 0) {
-    strlcpy(text, footswitchModeLabel(NAM_MODE), sizeof(text));
-  } else if (namPresetName(preset, name) && name[0]) {
-    snprintf(text, sizeof(text), "%s %03d %s", footswitchModeLabel(NAM_MODE),
-             preset + 1, name);
-  } else {
-    snprintf(text, sizeof(text), "%s %03d", footswitchModeLabel(NAM_MODE),
-             preset + 1);
-  }
-  escapeText(text, sizeof(text) - 1, escaped);
-  NEXTION_PRINT("viewT.txt=\"%s\"", escaped);
+  NEXTION_PRINT("viewT.txt=\"%s\"", footswitchModeLabel(NAM_MODE));
   escapeText(namLearnLine(), LINE_TEXT_SIZE - 1, escaped);
   NEXTION_PRINT("learnT.txt=\"%s\"", escaped);
+  NEXTION_PRINT("learnT.pco=%d",
+                namLearning() ? NEXTION_ACCENT_COLOR : NEXTION_TEXT_COLOR);
 }
 
 // Loops page: fs0-fs6 are L1-L7, fs7 is S1 and fs7s2 is S2, as the

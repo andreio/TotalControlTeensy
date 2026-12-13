@@ -33,8 +33,7 @@ static uint32_t savedAt = 0;
 static uint8_t assignedView = 0;
 static uint8_t assignedSlot = 0;
 static Link assignedLink;
-// The NAMplifire view shows (nam_actions.h has been told), and LEARN is lit.
-static bool namViewFollowed = false;
+// LEARN is lit.
 static bool learnLit = false;
 
 static uint8_t shownView() { return pedalState.footswitchMode - VIEW_1_MODE; }
@@ -59,24 +58,6 @@ static bool showsView() {
 }
 
 static bool showsNamView() { return showsView() && shownView() == NAM_VIEW; }
-
-// Learning belongs to the view: it ends when the view goes.
-static void followNamView(bool shown) {
-  if (shown == namViewFollowed) {
-    return;
-  }
-  namViewFollowed = shown;
-  if (shown) {
-    namViewShown();
-    return;
-  }
-  if (namLearning()) {
-    namLearnStop();
-  }
-  namViewHidden();
-}
-
-void leaveViewPage() { followNamView(false); }
 
 // LEARN is lit while learning.
 static void updateLearnButton() {
@@ -179,7 +160,8 @@ void showViewSaved(uint8_t slot) {
   }
 }
 
-// Learn ends by itself, too.
+// Learn ends by itself too (its time is up, or a switch took what it
+// learned).
 void processPerfUser() {
   if (showsNamView() && namLearning() != learnLit) {
     updateLearnButton();
@@ -195,13 +177,11 @@ void processPerfUser() {
 
 void showPerfUserPage() {
   if (!showsView()) {
-    followNamView(false);
     return;
   }
   NEXTION_PRINT("edit.picc=%d", viewEditing ? PIC_GEN_PERF_USER_SHEET_LIT
                                             : PIC_GEN_PERF_USER_SHEET_NORMAL);
   updateStrip();
-  followNamView(shownView() == NAM_VIEW);
   updateViewName();
   updatePerfUser();
 }
@@ -274,15 +254,16 @@ static void storeAssignedSlot() {
   setViewSlot(assignedView, assignedSlot, assignedLink);
 }
 
-// "VIEW 2 SW 5", "NAM SW 5". (Room for more than the page takes: the
-// compiler can't know how small the two numbers are.)
+// "VIEW 2 SW 5", "NAMPLIFIRE SW 5". (Room for more than the page takes:
+// the compiler can't know how small the two numbers are.)
 static void assignSlot(uint8_t slot) {
   char caption[ASSIGN_CAPTION_SIZE + 4];
   assignedView = shownView();
   assignedSlot = slot;
   assignedLink = viewSlot(assignedView, slot);
   if (assignedView == NAM_VIEW) {
-    snprintf(caption, sizeof(caption), "NAM SW %d", slot + 1);
+    snprintf(caption, sizeof(caption), "%s SW %d",
+             footswitchModeLabel(NAM_MODE), slot + 1);
   } else {
     snprintf(caption, sizeof(caption), "VIEW %d SW %d", assignedView + 1,
              slot + 1);

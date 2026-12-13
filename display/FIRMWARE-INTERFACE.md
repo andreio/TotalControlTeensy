@@ -368,7 +368,7 @@ Nothing for the firmware except the `66 01` report. Eight tiles since the AmpliF
 
 On `assign` (19) back and home look the same but only report their release; the firmware sends the page.
 
-Some headers also have live fields named `topF0` and `topF1` (max 10, din20 font; max 12 on `types`, `pick` and `assign`). The tables list them.
+Some headers also have live fields named `topF0` and `topF1` (max 10, din20 font; max 12 on `types` and `pick`, 16 on `assign`). The tables list them.
 
 ## Page 2 `presets`: bank and preset library
 
@@ -708,8 +708,8 @@ The view page of View 1, 2 and 3 and of the NAMplifire view: one page, the firmw
 | 18 | loopsT | the live loops that are on (max 20, din20, global; 140 px) | — | `loopsT.txt="1 2 4 S1"`, as on `perfRack` |
 | 19, 20 | free | (`swapT`, `loopsI` until revision 7) | — | — |
 | 21 | viewT | the name of the view, orange, at the left end of the strip (max 12 since 1.4, din28, global; 100 px) | release | `viewT.txt="VIEW 2"`. On a touch: the next view of the flow, or `page flow` when the flow has one block. `NAMPLIFIRE` is too wide for din28: the firmware sends `viewT.font=8` (dinc24, the smallest fitted font) for the NAMplifire view and `viewT.font=5` for the others |
-| 22 | learnB | LEARN, in the place of the right part of `loopsT` (300, 117, 80 × 38; a crop of picture 68 or 69). The NAMplifire view only | release | `learnB.picc=69` while learning, `=68` otherwise. A touch starts learning, or stops it |
-| 23 | learnT | the NAMplifire view's line, in the place of `bankT` and the left part of `loopsT` (100, 117, 200 × 38; max 32, dinc24, cream, centred; a crop of picture 68) | — | what learning says, `learnT.txt="DELAY ON: PRESS A SWITCH"` (about 22 capitals fit), or the pedal's preset, `"012 LEAD BOOST"`. `learnT.pco` as wanted: 64325 orange, 63322 cream |
+| 22 | learnB | LEARN, in the place of the right part of `loopsT` (300, 117, 80 × 38; a crop of picture 68 or 69). The NAMplifire view only | release | `learnB.picc=69` while learning, `=68` otherwise (learning also stops by itself: after 20 s with nothing learned, or once a switch took what it learned). A touch starts learning, or stops it. Leaving the view doesn't stop it |
+| 23 | learnT | the NAMplifire view's line, in the place of `bankT` and the left part of `loopsT` (100, 117, 200 × 38; max 32, dinc24, cream, centred; a crop of picture 68) | — | what learning says, `learnT.txt="DELAY ON: PRESS A SWITCH"` (about 22 capitals fit; the firmware makes every text fit 196 px of dinc24), for 3 s after it what it did (`"SW 3: DELAY"`), else the pedal's preset, `"012 LEAD BOOST"` (1-128), or `"NO NAMPLIFIRE"`. `learnT.pco=64325` (orange) while learning, `=63322` (cream) otherwise. On the NAMplifire view `viewT` has the smallest fitted font (`viewT.font=8`) and says `NAMPLIFIRE` |
 
 The design texts of the tiles are `SW 1`…`SW 8`. The page sets `sys1=18` when it loads, so back on `menu` returns here.
 
@@ -729,7 +729,7 @@ One page for two jobs: the link of the preset being edited (opened by the firmwa
 | 1 | back | ← | release only: the display changes no page | `page preset` or `page perfUser` |
 | 2 | top | header "ASSIGN" | — | — |
 | 3 | home | ⌂ | release only | the page of the view the footswitches are in (`page main`, `page perfLoops`, …) |
-| 4 | topF0 | caption FOR (max 12, din20) | — | `topF0.txt="B04 A"`, `"VIEW 2 SW 5"` or `"NAM SW 5"` |
+| 4 | topF0 | caption FOR (max 16 since 1.4, din20) | — | `topF0.txt="B04 A"`, `"VIEW 2 SW 5"` or `"NAMPLIFIRE SW 5"` |
 | 5–10 | kS0–kS5 | the type: NONE, LOOP, RACK, PRESET, BANK (a preset of the shown bank), FUNC, each an icon over the word, 80 × 56 (68 high until 1.4) | release | `kS%d.picc=43` for the current type (the whole button lights orange), `=42` for the others. The display lights nothing by itself. For a link: `vis kS3,0` … `vis kS8,0` |
 | 16–18 | kS6–kS8 | the NAMplifire's types (since 1.4), a row of three under the six, 160 × 56: NAM BLOCK (a block of the pedal that can be switched on and off), NAM PRESET (one of its presets), NAM FUNC (PRESET −, PRESET +). For a slot of a view only | release | as `kS0`–`kS5`: `kS%d.picc=43` / `=42`; `vis` with 1 for a slot, 0 for a link |
 | 11, 12 | tgtM, tgtP | − and + (72 × 52) | press and release | the previous / next target. Repeat while held is the firmware's, as on the other steppers |
@@ -747,7 +747,7 @@ Where the player builds the flow: "select empty, select what comes next". The pa
 
 | id | name | what | touch | firmware sends |
 |---|---|---|---|---|
-| 1–6 | fs0–fs5 | PRESETS, LOOPS, RACK, VIEW 1, VIEW 2, VIEW 3: icon over word, the icons of the mode buttons | release | nothing to show. The view goes into the selected block |
+| 1–6 | fs0–fs5 | PRESETS, LOOPS, RACK, VIEW 1, VIEW 2, VIEW 3: icon over word, the icons of the mode buttons | release | nothing to show. The view goes into the selected block. VIEW 3 again on the block it has just filled makes it the NAMplifire view (`NAM VIEW` in the block), and back; the hint then says `VIEW 3 AGAIN: NAM VIEW` |
 | 7 | fs6 | CLEAR, red, a bin | release | nothing to show. The flow is `[PRESETS]` again |
 | 8 | fs7 | DONE, the whole tile orange, a tick | release | the page of the view at the flow's position (`page main`, `page perfLoops`, …). The page has no other exit |
 | 9–16 | b0–b7 | the blocks of the flow, in reading order: `b0`–`b3` in the first row, `b4`–`b7` in the second (max 8, din24). Each is a slot of 120 × 33 with a body of 98 px in its middle; the arrow that leads into a block is in the block's own left 11 px (for `b4` with a hook down from the row above; `b0` has none) | release | `vis b%d,1` for every block of the flow and the empty one after it, `vis b%d,0` for the rest; `b%d.txt="PRESETS"`, `"LOOPS"`, `"RACK"`, `"VIEW 1"`…, `""` for the empty block; `b%d.picc=56` for the selected block, `=55` for the others |

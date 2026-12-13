@@ -96,8 +96,22 @@ const TextLimit TEXT_LIMITS[] = {
     {16, "bankt", 8},    {16, "bankname", 8}, {16, "p#", 8},
     {17, "cht", 4},      {17, "f#t", 4},      {18, "fs#", 16},
     {18, "bankt", 12},   {18, "loopst", 20},  {18, "swapt", 12},
-    {19, "topf#", 12},   {19, "tgtt", 14},    {20, "b#", 8},
-    {20, "hint", 24},
+    {18, "viewt", 12},   {18, "learnt", 32},  {4, "namp", 24},
+    {4, "nama", 24},     {4, "namb", 24},     {19, "topf#", 16},
+    {19, "tgtt", 14},    {20, "b#", 8},       {20, "hint", 24},
+};
+
+// Texts in the smallest fitted font (dinc24) that must fit their component's
+// width, less its border: page, name, pixels. viewT only while it has that
+// font (the NAMplifire view).
+struct TextWidth {
+  uint8_t page;
+  const char *name;
+  unsigned width;
+};
+const TextWidth SMALL_FONT_WIDTHS[] = {
+    {PERF_USER, "learnt", 196},
+    {PERF_USER, "viewt", 96},
 };
 
 // What the load code of a page does with `simPartsStartHidden`: hides
@@ -126,6 +140,18 @@ const LoadState SET_AT_LOAD[] = {
     {ASSIGN, "kS2.picc", "42"},  {ASSIGN, "kS3.picc", ""},
     {ASSIGN, "kS4.picc", ""},    {ASSIGN, "kS5.picc", ""},
     {ASSIGN, "mom.picc", ""},
+};
+
+// Parts that every display that has them hides as the page loads (the
+// display of firmware 1.4): perfUser's LEARN and its line, the message
+// page's NAM tiles.
+struct HiddenPart {
+  uint8_t page;
+  const char *name;
+};
+const HiddenPart ALWAYS_HIDDEN_AT_LOAD[] = {
+    {PERF_USER, "learnB"}, {PERF_USER, "learnT"}, {MESSAGE, "namP"},
+    {MESSAGE, "namA"},     {MESSAGE, "namB"},
 };
 
 std::string lower(const std::string &text) {
@@ -234,6 +260,14 @@ void Display::load(uint8_t page) {
   }
   hidden.clear();
   said.clear();
+  for (const HiddenPart &part : ALWAYS_HIDDEN_AT_LOAD) {
+    if (part.page == page) {
+      hidden[part.name] = true;
+    }
+  }
+  if (page == PERF_USER) {
+    attrs[page].erase("learnT.txt");
+  }
   // Page flow loads with its eight blocks hidden, and their texts and the
   // hint blank. undoT and doneT keep what they had.
   if (page == FLOW) {
@@ -363,6 +397,24 @@ void Display::checkText(const std::string &name, const std::string &value,
   for (const TextLimit &limit : TEXT_LIMITS) {
     if (limit.page == shown && wanted == limit.name && length > limit.max) {
       error("a text longer than its field (" + std::to_string(limit.max) + ")",
+            command);
+    }
+  }
+  const NextionFitFont &small = FIT_FONTS[0];
+  for (const TextWidth &limit : SMALL_FONT_WIDTHS) {
+    if (limit.page != shown || wanted != limit.name) {
+      continue;
+    }
+    if (wanted == "viewt" && attr(name + ".font") != std::to_string(small.id)) {
+      continue;
+    }
+    unsigned width = 0;
+    for (char c : text) {
+      width += small.widths[(unsigned char)c - 0x20];
+    }
+    if (width > limit.width) {
+      error("a text wider than its field (" + std::to_string(width) + " of " +
+                std::to_string(limit.width) + " px)",
             command);
     }
   }

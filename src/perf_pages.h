@@ -11,8 +11,8 @@
 // kept in the pedal state, with the mode before it.
 
 const size_t LIVE_LOOPS_TEXT_SIZE = 21; // loopsT holds 20 characters
-// The NAMplifire view's header and status line: 40 characters each.
-const size_t LINE_TEXT_SIZE = 41;
+// The NAMplifire view's line (learnT): 32 characters.
+const size_t LINE_TEXT_SIZE = 33;
 
 // The page of the footswitch mode.
 uint8_t modePage();
@@ -44,8 +44,8 @@ void stepBankOrRackPage(int8_t step);
 
 // viewT on the view page that shows: the name of the view.
 void updateViewName();
-// The NAMplifire view, while it shows: viewT with the pedal's preset
-// ("NAMPLIFIRE 012 CLEAN") and the status line of learn (learnT).
+// The NAMplifire view, while it shows: viewT (NAMPLIFIRE) and its line,
+// learnT: the pedal's preset ("012 CLEAN TONE"), or what learn says.
 void updateNamHeader();
 // "1 2 4 S1": the live loops that are on, by number.
 void liveLoopsText(char *text);

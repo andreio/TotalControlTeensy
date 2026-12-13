@@ -2,6 +2,7 @@
 #include "amplifire_params.h"
 #include "links.h"
 #include "nam_link.h"
+#include "nextion_fonts.h"
 #include "nextion_main.h"
 #include "pedal_state.h"
 #include "perf_pages.h"
@@ -125,7 +126,10 @@ const uint32_t NOTICE_MS = 3000;
 // The tiles and the header are drawn again at most this often.
 const uint32_t DRAW_MS = 40;
 const uint8_t PENDING_MAX = 8;
-const size_t LINE_SIZE = 41; // a status line: 40 characters
+// learnT, the NAMplifire view's line: 200 px less its border, in the
+// smallest fitted font (dinc24, FIT_FONTS[0]), 32 characters.
+const uint16_t LINE_WIDTH = 196;
+const size_t LINE_SIZE = 33;
 
 // Bit per parameter, and per preset.
 const uint16_t PARAM_BYTES = (PARAMS + 7) / 8;
@@ -735,32 +739,123 @@ static void showNotice(const char *text) {
   dirty |= DRAW_HEADER;
 }
 
-// "DELAY", "NOISE GATE".
-static void blockTitle(uint8_t block, char *text, size_t size) {
-  strlcpy(text, afp::kBlocks[block].shortName, size);
-  upper(text);
+static uint16_t lineWidth(const char *text) {
+  uint16_t width = 0;
+  for (; *text; text++) {
+    char c = *text >= 0x20 && *text <= 0x7e ? *text : '?';
+    width += FIT_FONTS[0].widths[c - 0x20];
+  }
+  return width;
 }
 
-// "DELAY WET LEVEL"; with the block's short form when that is too long.
-static void valueTitle(uint16_t index, char *text, size_t size) {
+static bool fitsLine(const char *text) {
+  return strlen(text) < LINE_SIZE && lineWidth(text) <= LINE_WIDTH;
+}
+
+// Cut at its end until it fits the line.
+static void cutToLine(char *text) {
+  size_t length = strlen(text);
+  while (length && (!fitsLine(text) || text[length - 1] == ' ')) {
+    text[--length] = '\0';
+  }
+}
+
+static void joinText(char *out, size_t size, const char *first,
+                     const char *second) {
+  strlcpy(out, first, size);
+  strlcat(out, second, size);
+}
+
+// A text for the line from the first of the titles (longest first) that fits
+// after `start`; the last one cut, when none does.
+static void fitTitle(char *line, const char *start, const char *const *titles,
+                     uint8_t count) {
+  for (uint8_t i = 0; i < count; i++) {
+    joinText(line, LINE_SIZE, start, titles[i]);
+    if (fitsLine(line)) {
+      return;
+    }
+  }
+  cutToLine(line);
+}
+
+// What was learned, and what to do: "DELAY ON: PRESS A SWITCH", shorter
+// when the title is long ("DELAY WET LEVEL: PRESS A SW").
+static void learnedLine(char *line, const char *const *titles,
+                        uint8_t count) {
+  static const char *const ENDS[] = {": PRESS A SWITCH", ": PRESS A SW"};
+  for (const char *end : ENDS) {
+    for (uint8_t i = 0; i < count; i++) {
+      joinText(line, LINE_SIZE, titles[i], end);
+      if (fitsLine(line)) {
+        return;
+      }
+    }
+  }
+  char title[LINE_SIZE];
+  strlcpy(title, titles[count - 1], sizeof(title));
+  size_t length = strlen(title);
+  do {
+    title[length] = '\0';
+    joinText(line, LINE_SIZE, title, ENDS[1]);
+  } while (!fitsLine(line) && length--);
+}
+
+// The titles of what was learned, longest first: "NOISE GATE ON", "GATE
+// ON"; "PRESET 012 CLEAN", "012 CLEAN", "PRESET 012" (the number as the
+// NAMplifire shows it, 1-128); "DELAY WET LEVEL", "DELA WET LEVEL", "DELA
+// WET LEV".
+const uint8_t TITLES = 3;
+typedef char Titles[TITLES][LINE_SIZE];
+
+static uint8_t blockTitles(uint8_t block, Titles titles) {
+  snprintf(titles[0], LINE_SIZE, "%s ON", afp::kBlocks[block].shortName);
+  snprintf(titles[1], LINE_SIZE, "%s ON", afp::kBlocks[block].lcd);
+  upper(titles[0]);
+  upper(titles[1]);
+  return 2;
+}
+
+static uint8_t presetTitles(uint8_t preset, Titles titles) {
+  char name[NAME_LEN + 1];
+  if (!namPresetName(preset, name) || !name[0]) {
+    snprintf(titles[0], LINE_SIZE, "PRESET %03d", preset + 1);
+    return 1;
+  }
+  snprintf(titles[0], LINE_SIZE, "PRESET %03d %s", preset + 1, name);
+  snprintf(titles[1], LINE_SIZE, "%03d %s", preset + 1, name);
+  snprintf(titles[2], LINE_SIZE, "PRESET %03d", preset + 1);
+  for (uint8_t i = 0; i < TITLES; i++) {
+    upper(titles[i]);
+  }
+  return 3;
+}
+
+static uint8_t valueTitles(uint16_t index, Titles titles) {
   const afp::Param &param = afp::kParams[index];
   const afp::Block &block = afp::kBlocks[param.block];
-  snprintf(text, size, "%s %s", block.shortName, param.shortName);
-  if (strlen(text) > 20) {
-    snprintf(text, size, "%s %s", block.lcd, param.shortName);
+  snprintf(titles[0], LINE_SIZE, "%s %s", block.shortName, param.shortName);
+  snprintf(titles[1], LINE_SIZE, "%s %s", block.lcd, param.shortName);
+  snprintf(titles[2], LINE_SIZE, "%s %s", block.lcd, param.lcd);
+  for (uint8_t i = 0; i < TITLES; i++) {
+    upper(titles[i]);
   }
-  upper(text);
+  return TITLES;
 }
 
-// "PRESET 012 CLEAN": the number as the NAMplifire shows it, 1-128.
-static void presetTitle(uint8_t preset, char *text, size_t size) {
-  char name[NAME_LEN + 1];
-  if (namPresetName(preset, name) && name[0]) {
-    snprintf(text, size, "PRESET %03d %s", preset + 1, name);
-  } else {
-    snprintf(text, size, "PRESET %03d", preset + 1);
+// The titles as learn's status (learnedSoFar), or after `start` as what
+// learn did.
+static void composeLine(char *out, const Titles titles, uint8_t count,
+                        const char *start, bool learnedSoFar) {
+  const char *pointers[TITLES];
+  for (uint8_t i = 0; i < count; i++) {
+    pointers[i] = titles[i];
   }
-  upper(text);
+  if (learnedSoFar) {
+    learnedLine(out, pointers, count);
+  } else {
+    fitTitle(out, start, pointers, count);
+  }
 }
 
 void namLearnStart() {
@@ -789,35 +884,54 @@ void namLearnStop() {
 bool namLearning() { return learning; }
 
 const char *namLearnStatus() {
-  static char line[LINE_SIZE];
+  static char status[LINE_SIZE];
+  Titles titles;
   if (!learning) {
     return "";
   }
   switch (learned) {
   case LEARNED_BLOCK:
-    blockTitle(afp::kParams[learnedIndex].block, line, sizeof(line));
-    strlcat(line, " ON: PRESS A SWITCH", sizeof(line));
+    composeLine(status, titles,
+                blockTitles(afp::kParams[learnedIndex].block, titles), "",
+                true);
     break;
   case LEARNED_PRESET:
-    presetTitle(learnedIndex, line, sizeof(line));
-    strlcat(line, ": PRESS A SWITCH", sizeof(line));
+    composeLine(status, titles, presetTitles(learnedIndex, titles), "", true);
     break;
   case LEARNED_VALUE:
-    valueTitle(learnedIndex, line, sizeof(line));
-    strlcat(line, ": PRESS A SWITCH", sizeof(line));
+    composeLine(status, titles, valueTitles(learnedIndex, titles), "", true);
     break;
   default:
-    strlcpy(line, "CHANGE A BLOCK, A PRESET OR A VALUE", sizeof(line));
+    strlcpy(status, "CHANGE A VALUE OR PRESET", sizeof(status));
     break;
   }
-  return line;
+  return status;
 }
 
+// Not learning: the pedal's preset, "012 CLEAN TONE".
 const char *namLearnLine() {
+  static char text[LINE_SIZE];
   if (learning) {
     return namLearnStatus();
   }
-  return noticeShown ? notice : "";
+  if (noticeShown) {
+    return notice;
+  }
+  if (!linkReady()) {
+    return "NO NAMPLIFIRE";
+  }
+  int16_t preset = namPreset();
+  char name[NAME_LEN + 1];
+  if (preset < 0) {
+    return "";
+  }
+  if (namPresetName(preset, name) && name[0]) {
+    snprintf(text, sizeof(text), "%03d %s", preset + 1, name);
+    cutToLine(text);
+  } else {
+    snprintf(text, sizeof(text), "%03d", preset + 1);
+  }
+  return text;
 }
 
 // The same parameter changed again (a knob turned): it keeps what it was
@@ -914,41 +1028,46 @@ bool namLearnPress(uint8_t slot) {
     return true;
   }
   Link link;
-  char title[LINE_SIZE];
-  char text[LINE_SIZE];
+  Titles titles;
+  uint8_t count;
   switch (learned) {
   case LEARNED_BLOCK:
     link.type = LINK_NAM_BLOCK;
     link.target = afp::kParams[learnedIndex].block;
-    blockTitle(link.target, title, sizeof(title));
+    namBlockLabel(link.target, titles[0], LINE_SIZE);
+    count = 1;
     break;
   case LEARNED_PRESET:
     link.type = LINK_NAM_PRESET;
     link.target = learnedIndex;
-    presetTitle(learnedIndex, title, sizeof(title));
+    count = presetTitles(learnedIndex, titles);
     break;
   default: {
     int16_t index = writeLearnedPreset();
     if (index < 0) {
       namLearnStop();
-      showNotice("NO EMPTY PRESET: NOTHING ASSIGNED");
+      showNotice("NO EMPTY PRESET: NOT SET");
       return true;
     }
     link.type = LINK_PRESET;
     link.target = index;
+    // "B15 H DELA WET", "DELA WET": the preset, as its tile names it.
     char label[PRESET_LABEL_SIZE];
+    PresetName name = {};
     presetLabel(index, label);
-    strlcpy(title, label, sizeof(title));
-    strlcat(title, " ", sizeof(title));
-    valueTitle(learnedIndex, text, sizeof(text));
-    strlcat(title, text, sizeof(title));
+    readControllerPresetName(index, name);
+    snprintf(titles[0], LINE_SIZE, "%s %s", label, name);
+    strlcpy(titles[1], name, LINE_SIZE);
+    count = 2;
     break;
   }
   }
   setViewSlot(NAM_VIEW, slot, link);
   namLearnStop();
-  snprintf(text, sizeof(text), "SW %d: ", slot + 1);
-  strlcat(text, title, sizeof(text));
+  char start[8];
+  char text[LINE_SIZE];
+  snprintf(start, sizeof(start), "SW %d: ", slot + 1);
+  composeLine(text, titles, count, start, false);
   showNotice(text);
   dirty |= DRAW_TILES;
   return true;

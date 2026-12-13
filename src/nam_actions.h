@@ -92,7 +92,9 @@ bool namPresetName(uint8_t preset, char *name13);
 // Tuner.
 void namDefaultView(View view);
 // The NAMplifire view's page shows / stops showing: read what its tiles need
-// and follow the pedal while it shows.
+// and follow the pedal while it shows. namTick calls them as it sees the
+// page come and go; a second call does nothing. Learning goes on when the
+// view goes (a value set on the NAMplifire pages is learned too).
 void namViewShown();
 void namViewHidden();
 
@@ -105,9 +107,10 @@ bool namLearning();
 // A line for the view while learning ("" when not): what to do, or what was
 // learned and waits for a footswitch.
 const char *namLearnStatus();
-// What the view's status line (learnT) shows: namLearnStatus while
-// learning, and for a few seconds after it what learn did ("SW 3: DELAY",
-// "NO EMPTY PRESET: NOTHING ASSIGNED").
+// What the view's line (learnT) shows, made to fit it (32 characters,
+// 196 px of dinc24): namLearnStatus while learning, for 3 s after it what
+// learn did ("SW 3: DELAY", "NO EMPTY PRESET: NOT SET"), else the pedal's
+// preset ("012 CLEAN TONE", 1-128) or NO NAMPLIFIRE without a ready link.
 const char *namLearnLine();
 // A footswitch pressed in the NAMplifire view while learning: true if it took
 // the assignment (or the press is learn's: nothing else happens).

@@ -162,6 +162,10 @@ void processNextionBuffer() {
       onPageMissing();
     }
     break;
+  // The display's own answers that ask nothing of the firmware.
+  case FIRMWARE_ACK:
+  case NEXTION_READY:
+    break;
   }
 }
 
@@ -276,9 +280,6 @@ static void onPageShown(uint8_t page, uint8_t previous) {
        !isPickingPage(page)) ||
       (page == PERF_USER_PAGE && isPickingPage(previous))) {
     closeViewEdit();
-  }
-  if (page != PERF_USER_PAGE) {
-    leaveViewPage();
   }
   // Whichever page the user leaves a preset or a rack preset for, main or
   // another: unsaved edits are asked about first.

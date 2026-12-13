@@ -125,9 +125,9 @@ bool isFlowEditorOpen() { return flowEditing; }
 
 void closeFlowEditor() { flowEditing = false; }
 
-// A block holds 8 characters: the NAMplifire view is NAMPLIF. there.
+// A block holds 8 characters: the NAMplifire view is NAM VIEW there.
 static const char *blockLabel(uint8_t mode) {
-  return mode == NAM_MODE ? "NAMPLIF." : footswitchModeLabel(mode);
+  return mode == NAM_MODE ? "NAM VIEW" : footswitchModeLabel(mode);
 }
 
 // The blocks of the flow and the empty one after it, which has no text; the
@@ -151,7 +151,7 @@ static void updateFlowPage() {
   if (view3Block < flowCount) {
     NEXTION_PRINT("hint.txt=\"%s\"", flow[view3Block] == NAM_MODE
                                          ? "VIEW 3 AGAIN: VIEW 3"
-                                         : "VIEW 3 AGAIN: NAMPLIFIRE");
+                                         : "VIEW 3 AGAIN: NAM VIEW");
   } else if (selectedBlock == FLOW_MAX) {
     NEXTION_PRINT("hint.txt=\"FULL: TOUCH A BLOCK\"");
   } else if (selectedBlock < flowCount) {

@@ -28,7 +28,5 @@ void processPerfUser();
 // A page that is not the view's, nor one that sets its slots, shows: Edit
 // is off.
 void closeViewEdit();
-// Another page than perfUser shows: the NAMplifire view is hidden.
-void leaveViewPage();
 // A view was written from outside (SysEx).
 void onViewWritten(uint8_t view);

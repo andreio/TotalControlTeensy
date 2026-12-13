@@ -9,7 +9,7 @@
 // preset, a function). A loop, a rack preset or a NAMplifire block can be
 // made momentary. Before it shows, its caller hands it the link to set.
 
-const size_t ASSIGN_CAPTION_SIZE = 13; // topF0 holds 12 characters
+const size_t ASSIGN_CAPTION_SIZE = 17; // topF0 holds 16 characters
 
 // Opens the page for `link`. `slot`: it is a slot of a view. `onChanged` is
 // called after every change; Back goes to `returnPage`.
