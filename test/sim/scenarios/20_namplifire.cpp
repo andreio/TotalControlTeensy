@@ -116,53 +116,49 @@ struct FakeNam {
   std::set<uint8_t> empty;
 };
 
-// Answers what the firmware sent, in order, until it sends nothing more.
-// Returns all it sent.
+// Answers every request that waits, oldest first, also those a check has
+// already read from namSent, until none waits. Returns them all; what they
+// sent is told then (namSent starts afresh).
 static std::string serve(Pedal &p, FakeNam &nam) {
   std::string all;
-  for (int round = 0; round < 100; round++) {
-    std::string sent = p.namSent();
-    if (sent.empty()) {
+  for (int round = 0; round < 1000; round++) {
+    std::string waiting = p.namWaiting();
+    if (waiting.empty()) {
       break;
     }
-    all += (all.empty() ? "" : ", ") + sent;
-    size_t at = 0;
-    while (at < sent.size()) {
-      size_t end = sent.find(", ", at);
-      end = end == std::string::npos ? sent.size() : end;
-      std::string request = sent.substr(at, end - at);
-      at = end + 2;
-      char op[8] = "";
-      int a = 0, b = 0;
-      sscanf(request.c_str(), "%7s %d %d", op, &a, &b);
-      std::string name = op;
-      std::vector<uint8_t> data;
-      if (name == "GETN") {
-        for (int k = 0; k < b; k++) {
-          uint16_t value = (uint16_t)nam.values[a + k];
-          data.push_back((uint8_t)value);
-          data.push_back((uint8_t)(value >> 8));
-        }
-        p.namReply(0, data);
-      } else if (name == "SET") {
-        nam.values[a] = (int16_t)b;
-        p.namReplyValues({(int16_t)b});
-      } else if (name == "LOAD") {
-        p.namReply(nam.empty.count(a) ? afp::ST_EMPTY : 0);
-      } else if (name == "LIST") {
-        for (int k = 0; k < b; k++) {
-          bool has = nam.names.count(a + k);
-          std::string item = has ? nam.names[a + k] : "";
-          item.resize(afp::kNameLen, ' ');
-          data.push_back(has ? afp::SLOT_OK : afp::SLOT_EMPTY);
-          data.insert(data.end(), item.begin(), item.end());
-        }
-        p.namReply(0, data);
-      } else {
-        p.namReply(0);
+    std::string request = waiting.substr(0, waiting.find(", "));
+    all += (all.empty() ? "" : ", ") + request;
+    char op[8] = "";
+    int a = 0, b = 0;
+    sscanf(request.c_str(), "%7s %d %d", op, &a, &b);
+    std::string name = op;
+    std::vector<uint8_t> data;
+    if (name == "GETN") {
+      for (int k = 0; k < b; k++) {
+        uint16_t value = (uint16_t)nam.values[a + k];
+        data.push_back((uint8_t)value);
+        data.push_back((uint8_t)(value >> 8));
       }
+      p.namReply(0, data);
+    } else if (name == "SET") {
+      nam.values[a] = (int16_t)b;
+      p.namReplyValues({(int16_t)b});
+    } else if (name == "LOAD") {
+      p.namReply(nam.empty.count(a) ? afp::ST_EMPTY : 0);
+    } else if (name == "LIST") {
+      for (int k = 0; k < b; k++) {
+        bool has = nam.names.count(a + k);
+        std::string item = has ? nam.names[a + k] : "";
+        item.resize(afp::kNameLen, ' ');
+        data.push_back(has ? afp::SLOT_OK : afp::SLOT_EMPTY);
+        data.insert(data.end(), item.begin(), item.end());
+      }
+      p.namReply(0, data);
+    } else {
+      p.namReply(0);
     }
   }
+  p.namSent();
   return all;
 }
 
@@ -477,24 +473,27 @@ SCENARIO("nam: NAM messages go out over the link as the contract packs them") {
 SCENARIO("nam: the NAMplifire view follows the pedal: blocks lit, its preset, names") {
   Pedal p;
   p.factory();
-  p.storeSlot(3, 7, LINK_NAM_BLOCK, block("comp"), true);
+  // Mod's place has a momentary compressor; the tuner stays.
+  p.storeSlot(3, 4, LINK_NAM_BLOCK, block("comp"), true);
   bootIntoNamView(p);
   FakeNam nam;
   nam.values[param("comp.on")] = 1;
   nam.values[param("delay.on")] = 1;
+  nam.values[param("tuner.on")] = 1;
   nam.names[8] = "Rhythm";
   nam.names[11] = "Clean \"Q\"";
   nam.empty.insert(12);
   p.namLink(true, 11);
   std::string sent = serve(p, nam);
-  CHECK_EQ(sent, "GETN 27 1, GETN 65 1, GETN 116 1, GETN 259 1, GETN 289 1, GETN 531 1, "
-                 "LIST 8 4");
+  CHECK_EQ(sent, "GETN 27 1, GETN 65 1, GETN 259 1, GETN 289 1, GETN 531 1, LIST 8 4");
   CHECK_EQ(p.display.text("viewT"), "NAMPLIFIRE");
   CHECK_EQ(p.display.text("learnT"), "012 Clean \"Q\"");
   CHECK_EQ(p.display.attr("fs0.picc"), DARK);
   CHECK_EQ(p.display.attr("fs2.picc"), LIT);
   CHECK_EQ(p.display.attr("fs3.picc"), DARK);
+  CHECK_EQ(p.display.attr("fs4.picc"), LIT);
   CHECK_EQ(p.display.attr("fs5.picc"), LIT);
+  CHECK_EQ(p.display.attr("fs6.picc"), DARK);
   CHECK_EQ(p.display.attr("fs7.picc"), LIT);
   // A block switched on the pedal.
   p.namEvent(1, param("drive.on"), 1);
@@ -504,33 +503,41 @@ SCENARIO("nam: the NAMplifire view follows the pedal: blocks lit, its preset, na
   p.press(6);
   CHECK_EQ(p.namSent(), "SET 259 0");
   CHECK_EQ(p.display.attr("fs5.picc"), DARK);
-  serve(p, nam);
+  CHECK_EQ(serve(p, nam), "SET 259 0");
   // Momentary: off while held, on again at the release.
-  p.down(8);
+  p.down(5);
   p.run(200);
   CHECK_EQ(p.namSent(), "SET 27 0");
-  CHECK_EQ(p.display.attr("fs7.picc"), DARK);
+  CHECK_EQ(p.display.attr("fs4.picc"), DARK);
+  CHECK_EQ(p.display.attr("fs2.picc"), DARK);
   serve(p, nam);
-  p.up(8);
+  p.up(5);
   p.run(100);
   CHECK_EQ(p.namSent(), "SET 27 1");
-  CHECK_EQ(p.display.attr("fs7.picc"), LIT);
+  CHECK_EQ(p.display.attr("fs4.picc"), LIT);
   serve(p, nam);
-  // Preset + passes the empty slot 12.
+  // Preset + passes the empty slot 12, and the line follows.
   p.press(2);
   sent = serve(p, nam);
   CHECK_EQ(sent.substr(0, 16), "LOAD 12, LOAD 13");
   CHECK_EQ(p.display.text("learnT"), "014");
-  p.mark();
   // A preset loaded on the pedal: the blocks of the preset are read again,
   // the tuner (a setting) is not.
   p.namEvent(2, 0, 8);
   sent = serve(p, nam);
-  CHECK_EQ(sent, "GETN 27 1, GETN 65 1, GETN 116 1, GETN 259 1, GETN 289 1");
+  CHECK_EQ(sent, "GETN 27 1, GETN 65 1, GETN 259 1, GETN 289 1");
   CHECK_EQ(p.display.text("learnT"), "009 Rhythm");
-  // Preset -: from 8 to 7.
+  CHECK_EQ(p.display.attr("fs7.picc"), LIT);
+  // Preset + twice, the second press before the first load has answered:
+  // both go out, and the second starts from the first.
+  p.press(2);
+  p.press(2);
+  CHECK_EQ(p.namSent(), "LOAD 9, LOAD 10");
+  serve(p, nam);
+  CHECK_EQ(p.display.text("learnT"), "011");
+  // Preset -: from 10 to 9.
   p.press(1);
-  CHECK_EQ(p.namSent(), "LOAD 7");
+  CHECK_EQ(p.namSent(), "LOAD 9");
   // A link that goes away: the labels, dark.
   p.namLink(false);
   CHECK_EQ(p.display.text("viewT"), "NAMPLIFIRE");

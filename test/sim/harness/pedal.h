@@ -220,6 +220,10 @@ public:
   // The requests the firmware sent it since the last call, in order: "SET
   // 259 1, GETN 27 1, LOAD 5, LIST 0 4".
   std::string namSent();
+  // The requests that wait for their answer, oldest first: those the
+  // firmware sent and no namReply has answered yet, whether namSent has
+  // told of them or not.
+  std::string namWaiting();
   // Answers the request that waits longest: its result (0 ok) and data.
   // False when none waits.
   bool namReply(uint8_t result, const std::vector<uint8_t> &data = {});

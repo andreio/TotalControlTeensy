@@ -174,6 +174,9 @@ static uint8_t nameAsked[PRESET_BYTES];
 // The pedal's preset: from its preset events and our own loads, and from
 // POLL when it changes there without an event (the NAMplifire pages' loads).
 static int16_t trackedPreset = -1;
+// The preset the last LOAD asked for while it waits for its reply, -1 for
+// none: a step pressed meanwhile goes on from it, not from the pedal's.
+static int16_t loadingPreset = -1;
 static int16_t polledPreset = -1;
 
 // A toggle or a step whose value is not known yet: it is read first.
@@ -374,14 +377,16 @@ static void act(uint16_t index, uint8_t op, int16_t a, int16_t b) {
 }
 
 static void load(uint8_t preset, uint8_t step, uint8_t tries) {
-  linkRequest(afp::OP_LOAD, &preset, 1,
-              tagOf(afp::OP_LOAD, preset | step << 8, tries));
+  if (linkRequest(afp::OP_LOAD, &preset, 1,
+                  tagOf(afp::OP_LOAD, preset | step << 8, tries))) {
+    loadingPreset = preset;
+  }
 }
 
 // From the pedal's preset, round 127 and 0. Without one, up starts at 0 and
 // down at 127.
 static void stepPreset(bool up) {
-  int16_t preset = namPreset();
+  int16_t preset = loadingPreset >= 0 ? loadingPreset : namPreset();
   uint8_t to;
   if (preset < 0) {
     to = up ? 0 : PRESETS - 1;
@@ -521,6 +526,10 @@ static void onNames(uint8_t first, uint8_t count, uint8_t result,
 // A step through the presets passes those that can't be loaded.
 static void onLoaded(uint8_t preset, uint8_t step, uint8_t tries,
                      uint8_t result) {
+  // The last LOAD asked for has its answer.
+  if (loadingPreset == preset) {
+    loadingPreset = -1;
+  }
   if (result == 0) {
     trackedPreset = preset;
     presetChanged();
@@ -1118,6 +1127,7 @@ void namOnLinkState() {
   scanNeeded = true;
   trackedPreset = -1;
   polledPreset = -1;
+  loadingPreset = -1;
   dirty |= DRAW_TILES | DRAW_HEADER;
 }
 

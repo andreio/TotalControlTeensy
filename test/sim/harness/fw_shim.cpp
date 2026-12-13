@@ -102,6 +102,16 @@ void sim_nam_link(int ready, int preset) {
   }
   namOnLinkState();
 }
+// The requests that wait for their answer, oldest first, as sim_nam_sent
+// writes them.
+const char *sim_nam_waiting() {
+  static std::string waiting;
+  waiting.clear();
+  for (const SimNamRequest &request : simNamWaiting) {
+    waiting += (waiting.empty() ? "" : ", ") + request.text;
+  }
+  return waiting.c_str();
+}
 const char *sim_nam_sent() {
   static std::string sent;
   sent = simNamSent;
