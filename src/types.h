@@ -129,8 +129,9 @@ enum FOOTSWITCH_MODE : byte {
   VIEW_3_MODE,
   NAM_MODE, // the NAMplifire view (page perfUser): its slots may be NAM links
 };
-const uint8_t FOOTSWITCH_MODE_COUNT = 6;
-const uint8_t VIEW_COUNT = 3;
+const uint8_t FOOTSWITCH_MODE_COUNT = 7;
+// Views 1-3 and the NAMplifire view.
+const uint8_t VIEW_COUNT = 4;
 const uint8_t VIEW_SLOTS = 8; // one per footswitch
 
 enum LOOP_TOGGLE : byte {
@@ -245,7 +246,7 @@ const uint8_t LINK_MOMENTARY = 0x40;
 struct Link {
   uint8_t type : 6; // LINK_TYPE
   // A loop or a rack preset: the press toggles it and the release toggles it
-  // back.
+  // back. A NAMplifire block too: the release puts it back as it was.
   uint8_t momentary : 1;
   uint8_t unused : 1;
   uint8_t target;

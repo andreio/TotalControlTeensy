@@ -48,6 +48,7 @@ bool amplifireStore(uint8_t preset, amp::Done done, void *ctx);
 bool amplifireMeters(amp::Done done, void *ctx);
 
 // One listener (the AmpliFIRE pages): told of every change of the link's
-// state and of every event POLL brings, from processAmplifire().
+// state and of every event POLL brings, from processAmplifire(). The
+// footswitches' side (namOnLinkState, namOnEvent) is told first, always.
 void amplifireListen(void (*onState)(amp::LinkState state),
                      amp::EventHandler onEvent, void *ctx);

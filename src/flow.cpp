@@ -9,6 +9,9 @@
 // The tiles of the editor after the six views.
 const uint8_t TILE_CLEAR = 6;
 const uint8_t TILE_DONE = 7;
+// The NAMplifire view has no tile of its own: VIEW 3 pressed again on the
+// block it has just filled makes that block NAMPLIFIRE (and again, VIEW 3).
+const uint8_t TILE_VIEW_3 = VIEW_3_MODE;
 
 static uint8_t flowCount = 1;
 static uint8_t flow[FLOW_MAX] = {PRESETS_MODE};
@@ -17,6 +20,8 @@ static bool flowEditing = false;
 // The block the next pick fills: the empty one after the flow, or one that
 // was touched. FLOW_MAX when the flow is full and none is touched.
 static uint8_t selectedBlock = 1;
+// The block VIEW 3 filled with the last press, FLOW_MAX for none.
+static uint8_t view3Block = FLOW_MAX;
 
 static void storeFlow() { writeFlow(flowCount, flow); }
 
@@ -112,12 +117,18 @@ static uint8_t emptyBlock() { return flowCount; }
 void openFlowEditor() {
   flowEditing = true;
   selectedBlock = emptyBlock();
+  view3Block = FLOW_MAX;
   showPage(FLOW_PAGE);
 }
 
 bool isFlowEditorOpen() { return flowEditing; }
 
 void closeFlowEditor() { flowEditing = false; }
+
+// A block holds 8 characters: the NAMplifire view is NAMPLIF. there.
+static const char *blockLabel(uint8_t mode) {
+  return mode == NAM_MODE ? "NAMPLIF." : footswitchModeLabel(mode);
+}
 
 // The blocks of the flow and the empty one after it, which has no text; the
 // rest is hidden.
@@ -132,12 +143,16 @@ static void updateFlowPage() {
       continue;
     }
     NEXTION_PRINT("b%d.txt=\"%s\"", i,
-                  i < flowCount ? footswitchModeLabel(flow[i]) : "");
+                  i < flowCount ? blockLabel(flow[i]) : "");
     NEXTION_PRINT("b%d.picc=%d", i,
                   i == selectedBlock ? PIC_GEN_FLOW_SHEET_LIT
                                      : PIC_GEN_FLOW_SHEET_NORMAL);
   }
-  if (selectedBlock == FLOW_MAX) {
+  if (view3Block < flowCount) {
+    NEXTION_PRINT("hint.txt=\"%s\"", flow[view3Block] == NAM_MODE
+                                         ? "VIEW 3 AGAIN: VIEW 3"
+                                         : "VIEW 3 AGAIN: NAMPLIFIRE");
+  } else if (selectedBlock == FLOW_MAX) {
     NEXTION_PRINT("hint.txt=\"FULL: TOUCH A BLOCK\"");
   } else if (selectedBlock < flowCount) {
     NEXTION_PRINT("hint.txt=\"PICK ANOTHER VIEW FOR IT\"");
@@ -152,6 +167,7 @@ void showFlowPage() {
   if (!flowEditing) {
     flowEditing = true;
     selectedBlock = emptyBlock();
+    view3Block = FLOW_MAX;
   }
   // What the two pairs do here; nothing while the pairs are off.
   NEXTION_PRINT("undoT.txt=\"%s\"", settings.footPairs ? "5+6 UNDO" : "");
@@ -165,6 +181,7 @@ static void pickFlowView(uint8_t view) {
   if (selectedBlock == FLOW_MAX) {
     return;
   }
+  view3Block = view == VIEW_3_MODE ? selectedBlock : FLOW_MAX;
   flow[selectedBlock] = view;
   if (selectedBlock == flowCount) {
     flowCount++;
@@ -174,8 +191,16 @@ static void pickFlowView(uint8_t view) {
   updateFlowPage();
 }
 
+// VIEW 3 again on the block it has just filled.
+static void swapNamView() {
+  flow[view3Block] = flow[view3Block] == NAM_MODE ? VIEW_3_MODE : NAM_MODE;
+  storeFlow();
+  updateFlowPage();
+}
+
 static void clearEditedFlow() {
   clearFlow();
+  view3Block = FLOW_MAX;
   selectedBlock = emptyBlock();
   updateFlowPage();
 }
@@ -185,6 +210,7 @@ void undoFlowBlock() {
     return;
   }
   flowCount--;
+  view3Block = FLOW_MAX;
   if (pedalState.flowPosition >= flowCount) {
     pedalState.flowPosition = 0;
     savePedalState();
@@ -203,7 +229,9 @@ void finishFlowEditor() {
 }
 
 void pressFlowTile(uint8_t tile) {
-  if (tile < FOOTSWITCH_MODE_COUNT) {
+  if (tile == TILE_VIEW_3 && view3Block < flowCount) {
+    swapNamView();
+  } else if (tile < TILE_CLEAR) {
     pickFlowView(tile);
   } else if (tile == TILE_CLEAR) {
     clearEditedFlow();
@@ -222,6 +250,7 @@ void onFlowTouch(uint8_t id, bool pressed) {
     pressFlowTile(id - FLOW_FS0);
   } else if (id > FLOW_B0 && id <= FLOW_B7 && id - FLOW_B0 <= flowCount) {
     selectedBlock = id - FLOW_B0;
+    view3Block = FLOW_MAX;
     updateFlowPage();
   }
 }

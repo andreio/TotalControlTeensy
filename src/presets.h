@@ -17,9 +17,9 @@
 // - An On/Off preset is an overlay on the scene: it turns on and off beside
 //   it and is never the active preset, so its own On Leave messages are
 //   never sent.
-// - A utility preset (it has messages, and only Bank, View, Preset and Delay
-//   messages) leaves the sound alone: it keeps the loops, and the active
-//   preset. A preset without any message is a scene: all loops off.
+// - A utility preset (it has messages, and only Bank, View, Preset, Delay
+//   and NAMplifire messages) leaves the loops alone: it keeps them, and the
+//   active preset. A preset without any message is a scene: all loops off.
 // - Bank and Mode messages do their work when the fire is over.
 // - A preset with a link (links.h) toggles its target on a press, and sends
 //   its Press or 2nd Press messages by the state the target got. It is never

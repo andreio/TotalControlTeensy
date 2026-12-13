@@ -1,6 +1,7 @@
 #include "presets.h"
 #include "links.h"
 #include "midi_io.h"
+#include "nam_actions.h"
 #include "pedal_state.h"
 #include "perf_pages.h"
 #include "rack.h"
@@ -185,6 +186,10 @@ static void sendMessage(const Message *message) {
   case TAE_TYPE:
     sendTae(message);
     break;
+  // Over the USB host port, when the NAMplifire is there.
+  case NAM_TYPE:
+    namFire(*message);
+    break;
   case BANK_TYPE:
     moveFireBank(message);
     break;
@@ -353,8 +358,10 @@ static bool beginLinkedPress(uint8_t index, Link link, bool nested) {
 
 // A preset that only moves the pedal about: it has messages, and they are
 // all Bank, View (Mode), Preset and Delay messages. A Tap message is one of
-// them, whatever type it has: it only taps the tempo. A preset without any
-// message is not: it is a scene, with all loops off.
+// them, whatever type it has: it only taps the tempo. So is a NAMplifire
+// message: Total Control extends the NAMplifire's own switches, and they
+// leave the loops alone. A preset without any message is not: it is a
+// scene, with all loops off.
 static bool isUtilityPreset(const ControllerPreset *preset) {
   bool any = false;
   for (uint8_t i = 0; i < 8; i++) {
@@ -370,6 +377,7 @@ static bool isUtilityPreset(const ControllerPreset *preset) {
     case MODE_TYPE:
     case PRESET_TYPE:
     case DELAY_TYPE:
+    case NAM_TYPE:
       any = true;
       break;
     default:

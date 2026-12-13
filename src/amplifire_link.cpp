@@ -4,6 +4,7 @@
 #include "amplifire_link.h"
 #include "amplifire_usb.h"
 #include "debug.h"
+#include "nam_actions.h"
 #include <Arduino.h>
 
 static USBHost usbHost;
@@ -50,14 +51,18 @@ static void printState(amp::LinkState state) {
   DEBUG_PRINTF("\n");
 }
 
+// The footswitches' side (nam_actions.h) hears of everything first, then
+// the listener.
 static void onState(void *, amp::LinkState state) {
   printState(state);
+  namOnLinkState();
   if (listenerState) {
     listenerState(state);
   }
 }
 
 static void onEvent(void *, uint8_t kind, uint16_t index, int16_t value) {
+  namOnEvent(kind, index, value);
   if (listenerEvent) {
     listenerEvent(listenerCtx, kind, index, value);
   }

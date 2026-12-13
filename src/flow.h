@@ -40,7 +40,9 @@ bool isFlowEditorOpen();
 // Another page shows, or the page never came.
 void closeFlowEditor();
 void showFlowPage();
-// A footswitch, 0-7: a view for the selected block, CLEAR or DONE.
+// A footswitch, 0-7: a view for the selected block, CLEAR or DONE. VIEW 3
+// pressed again on the block it has just filled makes it the NAMplifire
+// view, and back: the page has no tile of its own for it.
 void pressFlowTile(uint8_t tile);
 // Both of 7 + 8: DONE.
 void finishFlowEditor();

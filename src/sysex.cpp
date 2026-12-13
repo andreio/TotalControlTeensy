@@ -222,7 +222,8 @@ void sendControllerState(uint8_t index) {
   sendResponse(response, RECEIVE_CONTROLLER_PRESET_STATE, sizeof(response));
 }
 
-// The view's number, then type and target of its 8 slots.
+// The view's number (0-2 the user views, 3 the NAMplifire view), then type
+// and target of its 8 slots.
 void sendViewState(uint8_t view) {
   if (view >= VIEW_COUNT) {
     return;

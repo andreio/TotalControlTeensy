@@ -1,4 +1,5 @@
 #include "midi_io.h"
+#include "nam_actions.h"
 #include "nextion_main.h"
 #include "nextion_passthrough.h"
 #include "pedal_state.h"
@@ -48,6 +49,7 @@ void loop() {
   updateNextionBuffer();
   processNextionRepeat();
   processPerfUser();
+  namTick(millis()); // the NAMplifire's state and learn, also without a link
   processTap();
   processClock();
 #ifdef AMPLIFIRE_LINK

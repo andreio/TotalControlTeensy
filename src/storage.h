@@ -42,9 +42,11 @@ void writePresetOption(uint8_t index, uint8_t option);
 void readPedalState(PedalState *state);
 void writePedalState(const PedalState *state);
 
-// The preset links (one per preset) and the 3 user views, a table each. A
-// read returns false, and reads nothing, while its table was never written:
-// writing the whole table is what marks it as written.
+// The preset links (one per preset) and the 4 views (Views 1-3 and the
+// NAMplifire view), a table each. A read returns false, and reads nothing,
+// while its table was never written: writing the whole table is what marks
+// it as written. The views of a firmware with 3 of them are read, and the
+// NAMplifire view is added to them as it starts.
 bool readPresetLinks(Link *links);
 void writePresetLinks(const Link *links);
 void writePresetLink(uint8_t index, const Link *link);

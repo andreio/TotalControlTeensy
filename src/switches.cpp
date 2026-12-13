@@ -2,6 +2,7 @@
 #include "debug.h"
 #include "flow.h"
 #include "links.h"
+#include "nam_actions.h"
 #include "pedal_state.h"
 #include "perf_pages.h"
 #include "presets.h"
@@ -63,6 +64,8 @@ enum SWITCH_HOLD : byte {
   // A preset with a momentary link: to put its target back, the release is
   // a press again.
   HOLD_MOMENTARY_PRESET,
+  // A momentary NAMplifire block: the release puts it back.
+  HOLD_NAM_MOMENTARY,
 };
 
 // What a pair does.
@@ -237,8 +240,14 @@ static void onFunctionPressed(uint i, uint8_t function) {
 }
 
 // A user view: the switch does what its slot says. A preset there is pressed
-// as by its own switch in Presets mode, whichever bank it is in.
+// as by its own switch in Presets mode, whichever bank it is in. In the
+// NAMplifire view a press while learning is learn's: it assigns what was
+// learned to the slot, and does nothing else.
 static void onViewSwitchPressed(uint i) {
+  if (pedalState.footswitchMode == NAM_MODE && namLearnPress(i)) {
+    holds[i] = HOLD_SILENT;
+    return;
+  }
   Link slot = resolveLink(viewSlot(pedalState.footswitchMode - VIEW_1_MODE, i));
   switch (slot.type) {
   case LINK_LOOP:
@@ -253,6 +262,13 @@ static void onViewSwitchPressed(uint i) {
     break;
   case LINK_FUNCTION:
     onFunctionPressed(i, slot.target);
+    break;
+  case LINK_NAM_BLOCK:
+  case LINK_NAM_PRESET:
+  case LINK_NAM_FUNCTION:
+    holds[i] = slot.momentary ? HOLD_NAM_MOMENTARY : HOLD_SILENT;
+    heldLinks[i] = slot;
+    namLinkPressed(slot);
     break;
   default:
     holds[i] = HOLD_SILENT;
@@ -349,6 +365,10 @@ static void onSwitchReleased(uint i) {
     if (isLinkOn(heldLinks[i]) == heldOn[i]) {
       pressPreset(heldPresets[i]);
     }
+    break;
+  case HOLD_NAM_MOMENTARY:
+    holds[i] = HOLD_SILENT;
+    namLinkReleased(heldLinks[i]);
     break;
   case HOLD_SILENT:
     break;

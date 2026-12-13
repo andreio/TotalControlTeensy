@@ -105,6 +105,10 @@ bool namLearning();
 // A line for the view while learning ("" when not): what to do, or what was
 // learned and waits for a footswitch.
 const char *namLearnStatus();
+// What the view's status line (learnT) shows: namLearnStatus while
+// learning, and for a few seconds after it what learn did ("SW 3: DELAY",
+// "NO EMPTY PRESET: NOTHING ASSIGNED").
+const char *namLearnLine();
 // A footswitch pressed in the NAMplifire view while learning: true if it took
 // the assignment (or the press is learn's: nothing else happens).
 bool namLearnPress(uint8_t slot);

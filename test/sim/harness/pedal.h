@@ -36,8 +36,8 @@ const uint32_t STATE = 21200;        // 34 bytes in firmware 1.1
 const uint32_t SETTINGS = 22000;     // 12 bytes in firmware 1.1 ("TSE1")
 const uint32_t LINKS_FORMAT = 23000; // "TLK1"
 const uint32_t LINKS = 23004;        // 128 x 2 bytes
-const uint32_t VIEWS_FORMAT = 23500; // "TVW1"
-const uint32_t VIEWS = 23504;        // 3 x 8 x 2 bytes
+const uint32_t VIEWS_FORMAT = 23500; // "TVW2" ("TVW1": three views)
+const uint32_t VIEWS = 23504;        // 4 x 8 x 2 bytes (3 for "TVW1")
 const uint32_t FLOW_FORMAT = 23600;  // "TFL1"
 const uint32_t FLOW = 23604;         // how many views, then 8 views
 const uint32_t RACK_PRESETS = 50000; // 128 x 18 bytes
@@ -210,6 +210,30 @@ public:
   // The FRAM writes since the mark, as "address+size" each: "21200+42".
   std::string framWrites() const;
   bool wroteFram(uint32_t address, uint32_t size) const;
+
+  // The NAMplifire (only while the firmware runs). The simulator is built
+  // without the link: a stand-in (harness/fw_shim.cpp) takes its place.
+
+  // A NAMplifire of this schema there and ready, or none; its preset as POLL
+  // has it (-1 unknown). What was known of it before is forgotten.
+  void namLink(bool ready, int16_t preset = -1);
+  // The requests the firmware sent it since the last call, in order: "SET
+  // 259 1, GETN 27 1, LOAD 5, LIST 0 4".
+  std::string namSent();
+  // Answers the request that waits longest: its result (0 ok) and data.
+  // False when none waits.
+  bool namReply(uint8_t result, const std::vector<uint8_t> &data = {});
+  // ... ok, with these values (GETN, SET).
+  bool namReplyValues(std::initializer_list<int16_t> values);
+  // From POLL: kind 1, a parameter changed on the pedal; kind 2, a preset
+  // (index 0, the preset as value). Then time to draw.
+  void namEvent(uint8_t kind, uint16_t index, int16_t value);
+  // Total Control's own NAMplifire pages set a value.
+  void namNote(uint16_t index, int16_t value);
+  // LEARN touched on, or off.
+  void namLearn(bool on);
+  // learnT as the firmware has it: the status of learn, or what it did.
+  std::string namLearnLine();
 
 private:
   struct Image;

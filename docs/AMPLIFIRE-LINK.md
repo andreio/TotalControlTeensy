@@ -118,8 +118,9 @@ The debug output (`Serial`, while a terminal holds it) prints
 every change of the link's state, for example
 `amplifire: ready, firmware 1.3.1, protocol 1, schema 1 15ec129a (ours)`.
 
-Preset changes and expression pedals still go to the AmpliFIRE as ordinary MIDI program and
-control changes on the MIDI cable; nothing in Total Control's presets changed for the link.
+Preset changes and expression pedals can still go to the AmpliFIRE as ordinary MIDI program and
+control changes on the MIDI cable. Since 2026-12-13 Total Control's presets and views can also act
+on the pedal over the link: see "Switches" below.
 
 ## The AmpliFIRE on Total Control's display
 
@@ -159,29 +160,124 @@ gets the preset row but no chain (OTHER SCHEMA): its indices are not the firmwar
 The display's side: `display/FIRMWARE-INTERFACE.md`, pages 21-23; the script that made them,
 `tools/nextion-hmi/dev/pedal-1.3/amplifire.ts` (run again on its own result it changes nothing).
 
-## Not built: an AmpliFIRE view among the performance views
+## Switches: the NAMplifire from Total Control's footswitches
 
-A view whose eight tiles switch the AmpliFIRE's blocks by foot (with tap tempo and a tuner mute)
-is a real question for this pedal. What it would take, for the user to decide:
+Decided 2026-12-13 (the user): "a quick way to have a switch do any action on the amplifire, like
+preset change, block on/off, change block params, so that the Teensy can be used as an extension
+of the NAMplifire". Built the same day: a message type of its own, three link kinds for the views,
+a fourth view (the NAMplifire view) and LEARN. The firmware's side is `src/nam_actions.{h,cpp}`;
+everything goes over the link above, by parameter index, so it needs a pedal whose schema is
+`amplifire_params.h`'s. Without the link (or another schema, or a firmware built without
+`AMPLIFIRE_LINK`) nothing goes out: the tiles show their labels, dark, and a press does nothing.
 
-- **Without any change, today:** a user view whose slots are presets with an On/Off CC message
-  each, if the pedal's firmware maps CCs to its blocks' on switches. The tiles then show
-  Total Control's own on/off, not the pedal's: a block switched on the pedal itself is not seen.
-  Tap tempo already goes out as MIDI clock, which the pedal follows (its `beat` event).
-- **A link type "AmpliFIRE block"** in the user views (the light way): a slot shows a block,
-  lit from the link's state (POLL's events), and a press sends SET over USB (2-3 ms). It changes
-  the stored link format (`Link` is type + one byte of target: a new type value, and the target
-  as the block's place in the chain, which changes when the schema reorders blocks unless a
-  table of block ids is stored beside it), the `assign` page (a seventh type: a picture and a
-  page change), the kind looks of `perfUser` (a new kind picture) and the SysEx view state the
-  web editor reads. The stored flow and the existing views stay as they are.
-- **A fixed view of its own** (like Loops and Rack): a new footswitch mode, a new view number in
-  the stored flow (an older firmware reading a flow with it would have to skip it), a new
-  performance page (its eight tiles, as `perfLoops`), and room on the `flow` page, whose eight
-  tiles are taken (PRESETS, LOOPS, RACK, VIEW 1-3, CLEAR, DONE): that page's layout would change.
-  Which eight blocks it shows (the first eight with an on switch, or a choice stored on Total
-  Control) is a further decision.
-- A tuner mute needs a parameter the schema does not have yet.
+### What a player can do
 
-The link type is the smaller change and keeps the flow untouched; the fixed view is the more
-predictable gesture (always the same eight blocks under the same switches).
+- **A NAM message in a Total Control preset** (type 14, NAMPLIFIRE), with any trigger (press,
+  release, long press, double tap, 2nd press, leave) beside any other message: load a preset;
+  the preset before / after the pedal's; a block off, on or toggled; a parameter set to a value,
+  toggled between two values (A and B), or stepped by +n / -n. So one click can do several things
+  on the NAMplifire and elsewhere. A preset whose messages are all NAMplifire messages (with
+  Bank, View, Preset and Delay messages) is a utility preset: it leaves the loops and the
+  active preset alone.
+- **NAM links in a view**: a slot of any view can be a NAMplifire block (lit while it is on; a
+  press toggles it; momentary: the release puts it back), a NAMplifire preset (lit while it is the
+  pedal's; a press loads it) or a function (PRESET - / PRESET +, never lit).
+- **The NAMplifire view**, the fourth view (FOOTSWITCH_MODE 6, NAMPLIFIRE), on page `perfUser`
+  like Views 1-3: in the view flow and in a Mode message. It starts as Preset -, Preset +, Comp,
+  Drive, Mod, Delay, Reverb, Tuner, and is set slot by slot as the other views are (EDIT, or the
+  web editor). Its header says NAMPLIFIRE and the pedal's preset: `NAMPLIFIRE 012 CLEAN`. In the
+  flow editor it has no tile of its own: VIEW 3 pressed again on the block it has just filled
+  makes that block the NAMplifire view (NAMPLIF. in the block; the hint says so), and again VIEW 3.
+- **LEARN** on the NAMplifire view: change something on the pedal, then press the switch that
+  should do it (below).
+
+Tiles: a block in capitals, its short name (`kBlocks[b].shortName`) when that fits the tile in a
+font larger than the smallest, else its name on the pedal's own display (`lcd`); a preset as
+`012 CLEAN`, numbered 1-128 as the pedal's display numbers them, with its name once it has been
+read; the functions as `PRESET -` and `PRESET +`.
+
+### Data
+
+**A NAM message** (`Message.type` 14). Every byte stays below 0x80, so SysEx carries the message
+as it is.
+
+| Byte | Holds |
+|---|---|
+| `omni` | `NAM_OP`: 0 LOAD, 1 PRESET_DOWN, 2 PRESET_UP, 3 BLOCK_OFF, 4 BLOCK_ON, 5 BLOCK_TOGGLE, 6 PARAM_SET, 7 PARAM_TOGGLE, 8 PARAM_STEP |
+| `pcNumber` | LOAD's preset, 0-127 |
+| `loops[0..2]` | the parameter's `id16` (the same in every firmware version): bits 0-6, 7-13, 14-15 |
+| `loops[3..5]` | value A (the raw `int16_t`, as 16 bits), split the same |
+| `loops[6..8]` | value B (TOGGLE) or the signed step (STEP), split the same |
+| `ccNumber`, `ccValue`, `midiChannel`, `rackPreset` | 0 |
+
+- The block operations name the block by its "on" parameter (`gate.on`, `comp.on`, ...,
+  `tuner.on`).
+- A parameter whose `id16` is not in `amplifire_params.h` is skipped.
+- SET holds the value to the parameter's range. STEP holds a number at its ends and goes round an
+  enumeration. TOGGLE: when the value is A it goes to B, else to A.
+- TOGGLE and STEP need the value: one that is not known is read first (GETN), then set.
+- PRESET_DOWN / PRESET_UP go round 127 and 0, and pass the slots that can't be loaded (empty,
+  damaged, newer).
+
+**Links** (two bytes as before: the type with the momentary bit 0x40, and the target):
+
+| Type | Target | A press | Lit |
+|---|---|---|---|
+| `LINK_NAM_BLOCK` (6) | a block of `afp::kBlocks` with an "on" parameter | toggles it; momentary: the release puts it back | while the block is on |
+| `LINK_NAM_PRESET` (7) | 0-127 | loads it | while it is the pedal's preset |
+| `LINK_NAM_FUNCTION` (8) | 0 Preset -, 1 Preset + | the preset before / after the pedal's | never |
+
+A slot that can't be (another type, a target out of range, a block without "on") is stored empty.
+Only views have NAM links; a preset's own link stays a loop or a rack preset.
+
+**The views in FRAM**: four views of 8 slots, 23504-23567, the NAMplifire view after the three
+user views and before the flow (23600). Their marker went from `TVW1` to `TVW2`: a pedal that comes
+from `TVW1` keeps its three views and gets the starting NAMplifire view; a pedal without views,
+and a factory reset, get the default View 1, empty Views 2 and 3, and the starting NAMplifire
+view. SysEx REQUEST_VIEW_STATE and SEND_VIEW_STATE take views 0-3 (3 the NAMplifire view); the
+payload per view is unchanged. The view flow and the Mode message (`omni`) can name mode 6.
+
+### What Total Control knows of the pedal
+
+A cache of its values: what GETN and GET answer, the value each own SET answers with (and,
+until it does, the value asked for), POLL's param events (knobs and switches on the pedal), and
+what Total Control's own NAMplifire pages set (`namNoteChange`). A preset event, an own LOAD
+or a change of POLL's preset makes the values of the preset unknown; a change of the link's
+state, all of them. Only what is needed is read: the "on" of the blocks the tiles show (again
+after each preset change), what a toggle or a step waits for, and everything while learning; two
+reads at a time, so that the link's queue stays free for the pages. The preset names come from
+LIST, four at a time, as the tiles and the header ask for them; they are read again each time the
+NAMplifire view shows (a name may have changed on the pages). While the NAMplifire view shows,
+the link polls 10 times a second. The tiles and the header are drawn again when what they show
+changes.
+
+### LEARN
+
+1. On the NAMplifire view, LEARN (`learnB`) starts it; a second touch, or 20 s without anything
+   learned, stops it.
+2. When it starts, every value is read again (GETN), so that what each one was before a change is
+   known.
+3. Meanwhile it watches POLL's events (1, a parameter changed on the pedal; 2, a preset) and
+   `namNoteChange` (Total Control's own NAMplifire pages changed a value): the last of these is
+   what it learned. A parameter that changes again and again (a knob turned) keeps what it was
+   before the first change. The status line (`learnT`) says what to do (`CHANGE A BLOCK, A PRESET
+   OR A VALUE`) and then what it learned: `DELAY ON: PRESS A SWITCH`, `PRESET 012 CLEAN: PRESS A
+   SWITCH`, `DELAY WET LEVEL: PRESS A SWITCH`.
+4. A footswitch pressed in the NAMplifire view then gets it (`namLearnPress`):
+   - a block's "on": the slot becomes `LINK_NAM_BLOCK` of that block;
+   - a preset: `LINK_NAM_PRESET` of it;
+   - any other parameter: a Total Control preset that toggles it. The highest-numbered empty
+     preset (no messages, no link, not On/Off, no view slot to it, and no name or the one a factory
+     reset gives it, `P3`) gets one Press message: PARAM_TOGGLE with A the value before and B the
+     value after, or PARAM_SET to the value after when the one before is not known; it is named
+     from the parameter, 8 characters (`DELA WET`), and the slot becomes `LINK_PRESET` of it.
+     Without an empty preset nothing is assigned and the status line says so.
+5. The press is learn's: it fires nothing, also while nothing is learned yet. Learn then stops,
+   and the status line says for 3 s what the switch does now (`SW 3: DELAY`).
+
+### For the tests
+
+`src/nam_link.h` is the seam between the actions and the link: with `AMPLIFIRE_LINK` it is
+`amplifire_link.h`, without it there is none, and the simulator (`test/sim`, built without the
+link) puts a stand-in there that records the requests and answers them as a scenario says
+(`test/sim/scenarios/20_namplifire.cpp`).

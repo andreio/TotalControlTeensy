@@ -550,7 +550,7 @@ SCENARIO("flow: a FRAM without a flow, or with one that can't be, starts with Pr
     } else if (which == 2) {
       storeFlow(p, {LOOPS_MODE, PRESETS_MODE});
     } else if (which == 3) {
-      storeFlow(p, {PRESETS_MODE, 6});
+      storeFlow(p, {PRESETS_MODE, FOOTSWITCH_MODE_COUNT});
     } else if (which == 4) {
       storeFlow(p, {PRESETS_MODE, LOOPS_MODE});
       p.fram()[layout::FLOW] = 9;

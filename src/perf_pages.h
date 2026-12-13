@@ -6,18 +6,20 @@
 // The footswitch modes and the two performance pages beside main: perfLoops
 // (the footswitches toggle the loops) and perfRack (they toggle 8 rack
 // presets, paged through the 128). A third one, perfUser, shows the three
-// user views (view_page.h). The mode is set before its page is shown, or by
+// user views and the NAMplifire view (view_page.h). The mode is set before its page is shown, or by
 // one of the three pages loading (main never sets it: see showHome). It is
 // kept in the pedal state, with the mode before it.
 
 const size_t LIVE_LOOPS_TEXT_SIZE = 21; // loopsT holds 20 characters
+// The NAMplifire view's header and status line: 40 characters each.
+const size_t LINE_TEXT_SIZE = 41;
 
 // The page of the footswitch mode.
 uint8_t modePage();
-// View 1, 2 or 3.
+// View 1, 2, 3 or the NAMplifire view: page perfUser.
 bool isViewMode(uint8_t mode);
-// "PRESETS", "LOOPS", "RACK", "VIEW 1" ..: also the options of a Mode
-// message.
+// "PRESETS", "LOOPS", "RACK", "VIEW 1" .. "NAMPLIFIRE": also the options of
+// a Mode message.
 const char *footswitchModeLabel(uint8_t mode);
 // A performance page has loaded: its mode is the footswitch mode now.
 void setFootswitchMode(FOOTSWITCH_MODE mode);
@@ -42,6 +44,9 @@ void stepBankOrRackPage(int8_t step);
 
 // viewT on the view page that shows: the name of the view.
 void updateViewName();
+// The NAMplifire view, while it shows: viewT with the pedal's preset
+// ("NAMPLIFIRE 012 CLEAN") and the status line of learn (learnT).
+void updateNamHeader();
 // "1 2 4 S1": the live loops that are on, by number.
 void liveLoopsText(char *text);
 

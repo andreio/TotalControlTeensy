@@ -1,6 +1,8 @@
 #include "perf_pages.h"
+#include "amplifire_params.h"
 #include "flow.h"
 #include "links.h"
+#include "nam_actions.h"
 #include "nextion_fonts.h"
 #include "nextion_main.h"
 #include "pedal_state.h"
@@ -18,12 +20,12 @@ const uint8_t RACK_PAGES = RACK_PRESET_COUNT / PRESETS_PER_BANK;
 // Modes
 
 bool isViewMode(uint8_t mode) {
-  return mode >= VIEW_1_MODE && mode <= VIEW_3_MODE;
+  return mode >= VIEW_1_MODE && mode <= NAM_MODE;
 }
 
 const char *footswitchModeLabel(uint8_t mode) {
   static const char *const LABELS[FOOTSWITCH_MODE_COUNT] = {
-      "PRESETS", "LOOPS", "RACK", "VIEW 1", "VIEW 2", "VIEW 3"};
+      "PRESETS", "LOOPS", "RACK", "VIEW 1", "VIEW 2", "VIEW 3", "NAMPLIFIRE"};
   return mode < FOOTSWITCH_MODE_COUNT ? LABELS[mode] : "?";
 }
 
@@ -36,6 +38,7 @@ uint8_t modePage() {
   case VIEW_1_MODE:
   case VIEW_2_MODE:
   case VIEW_3_MODE:
+  case NAM_MODE:
     return PERF_USER_PAGE;
   }
   return MAIN_PAGE;
@@ -76,10 +79,40 @@ FOOTSWITCH_MODE viewModeToShow() {
 }
 
 // viewT on a view page: the name of the view. A touch on it goes on in the
-// flow, as a tap of 7 + 8 does.
+// flow, as a tap of 7 + 8 does. The NAMplifire view's also has the pedal's
+// preset, and its status line.
 void updateViewName() {
+  if (pedalState.footswitchMode == NAM_MODE) {
+    updateNamHeader();
+    return;
+  }
   NEXTION_PRINT("viewT.txt=\"%s\"",
                 footswitchModeLabel(pedalState.footswitchMode));
+}
+
+// "NAMPLIFIRE 012 CLEAN": the pedal's preset numbered as the NAMplifire
+// does, 1-128, and its name once it is known.
+void updateNamHeader() {
+  if (nextionPage != PERF_USER_PAGE || pedalState.footswitchMode != NAM_MODE) {
+    return;
+  }
+  char text[LINE_TEXT_SIZE];
+  char escaped[2 * LINE_TEXT_SIZE];
+  int16_t preset = namPreset();
+  char name[afp::kNameLen + 1] = "";
+  if (preset < 0) {
+    strlcpy(text, footswitchModeLabel(NAM_MODE), sizeof(text));
+  } else if (namPresetName(preset, name) && name[0]) {
+    snprintf(text, sizeof(text), "%s %03d %s", footswitchModeLabel(NAM_MODE),
+             preset + 1, name);
+  } else {
+    snprintf(text, sizeof(text), "%s %03d", footswitchModeLabel(NAM_MODE),
+             preset + 1);
+  }
+  escapeText(text, sizeof(text) - 1, escaped);
+  NEXTION_PRINT("viewT.txt=\"%s\"", escaped);
+  escapeText(namLearnLine(), LINE_TEXT_SIZE - 1, escaped);
+  NEXTION_PRINT("learnT.txt=\"%s\"", escaped);
 }
 
 // Loops page: fs0-fs6 are L1-L7, fs7 is S1 and fs7s2 is S2, as the

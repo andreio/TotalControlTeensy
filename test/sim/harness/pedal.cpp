@@ -199,6 +199,13 @@ struct Pedal::Image {
   Settings *(*settings)();
   PseudoBank *(*bank)();
   uint8_t *(*page)();
+  void (*namLink)(int ready, int preset);
+  const char *(*namSent)();
+  int (*namReply)(uint8_t result, const uint8_t *data, uint8_t length);
+  void (*namEvent)(uint8_t kind, uint16_t index, int16_t value);
+  void (*namNote)(uint16_t index, int16_t value);
+  void (*namLearn)(int on);
+  const char *(*namLearnLine)();
 };
 
 static std::string buildFolder() {
@@ -323,6 +330,13 @@ void Pedal::boot(DisplayAtBoot displayAtBoot) {
   symbol(image->handle, "sim_settings", &image->settings);
   symbol(image->handle, "sim_bank", &image->bank);
   symbol(image->handle, "sim_page", &image->page);
+  symbol(image->handle, "sim_nam_link", &image->namLink);
+  symbol(image->handle, "sim_nam_sent", &image->namSent);
+  symbol(image->handle, "sim_nam_reply", &image->namReply);
+  symbol(image->handle, "sim_nam_event", &image->namEvent);
+  symbol(image->handle, "sim_nam_note", &image->namNote);
+  symbol(image->handle, "sim_nam_learn", &image->namLearn);
+  symbol(image->handle, "sim_nam_learn_line", &image->namLearnLine);
   mark();
   image->setup();
   run(Display::BOOT_MS + 300);
@@ -617,7 +631,7 @@ void Pedal::storeLink(uint8_t index, uint8_t type, uint8_t target,
 void Pedal::storeSlot(uint8_t view, uint8_t slot, uint8_t type, uint8_t target,
                       bool momentary) {
   needOff(running());
-  if (!hasMarker(layout::VIEWS_FORMAT, "TVW1")) {
+  if (!hasMarker(layout::VIEWS_FORMAT, "TVW2")) {
     fprintf(stderr, "sim: storeSlot needs factory() first\n");
     exit(2);
   }
@@ -650,4 +664,63 @@ bool Pedal::wroteFram(uint32_t address, uint32_t size) const {
     }
   }
   return false;
+}
+
+// The NAMplifire
+
+static void needRunning(bool running, const char *what) {
+  if (!running) {
+    fprintf(stderr, "sim: %s needs the firmware running\n", what);
+    exit(2);
+  }
+}
+
+void Pedal::namLink(bool ready, int16_t preset) {
+  needRunning(running(), "namLink");
+  image->namLink(ready, preset);
+  run(50);
+}
+
+std::string Pedal::namSent() {
+  needRunning(running(), "namSent");
+  return image->namSent();
+}
+
+bool Pedal::namReply(uint8_t result, const std::vector<uint8_t> &data) {
+  needRunning(running(), "namReply");
+  bool answered = image->namReply(result, data.data(), (uint8_t)data.size());
+  run(50);
+  return answered;
+}
+
+bool Pedal::namReplyValues(std::initializer_list<int16_t> values) {
+  std::vector<uint8_t> data;
+  for (int16_t value : values) {
+    data.push_back((uint8_t)value);
+    data.push_back((uint8_t)((uint16_t)value >> 8));
+  }
+  return namReply(0, data);
+}
+
+void Pedal::namEvent(uint8_t kind, uint16_t index, int16_t value) {
+  needRunning(running(), "namEvent");
+  image->namEvent(kind, index, value);
+  run(50);
+}
+
+void Pedal::namNote(uint16_t index, int16_t value) {
+  needRunning(running(), "namNote");
+  image->namNote(index, value);
+  run(50);
+}
+
+void Pedal::namLearn(bool on) {
+  needRunning(running(), "namLearn");
+  image->namLearn(on);
+  run(50);
+}
+
+std::string Pedal::namLearnLine() {
+  needRunning(running(), "namLearnLine");
+  return image->namLearnLine();
 }

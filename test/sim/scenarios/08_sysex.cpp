@@ -238,7 +238,7 @@ SCENARIO("sysex: slots that can't be are stored empty, and the answer says so") 
                             LINK_LOOP, 9,                    // 9 loops: 0-8
                             LINK_BANK_PRESET, 8,             // 8 per bank
                             LINK_FUNCTION, VIEW_FUNCTION_COUNT,
-                            6, 0,                            // no such type
+                            9, 0,                            // no such type
                             LINK_PRESET | LINK_MOMENTARY, 5, // not a loop or rack preset
                             LINK_FUNCTION | LINK_MOMENTARY, 0,
                             0x7f, 0x7f,
@@ -341,7 +341,7 @@ SCENARIO("sysex: presets, views and loops that don't exist are not written") {
     p.sysex(SEND_RACK_PRESET_STATE, rack);
     p.sysex(REQUEST_RACK_PRESET_STATE, {index});
   }
-  for (uint8_t view : {3, 4, 127, 255}) {
+  for (uint8_t view : {4, 5, 127, 255}) {
     std::vector<uint8_t> state(17, 1);
     state[0] = view;
     p.sysex(SEND_VIEW_STATE, state);

@@ -1,4 +1,5 @@
 #include "storage.h"
+#include "nam_actions.h"
 #include "pedal_state.h"
 #include "rack.h"
 #include <Adafruit_FRAM_SPI.h>
@@ -24,10 +25,14 @@ const uint32_t SETTINGS_ADDRESS = 22000;
 const uint32_t PRESET_LINKS_FORMAT_ADDRESS = 23000;
 const uint32_t PRESET_LINKS_ADDRESS = 23004;
 const uint32_t PRESET_LINKS_FORMAT = 0x314b4c54; // "TLK1"
-// The user views: 3 views of 8 slots of 2 bytes (type, target), 23504-23551.
+// The views: 4 views of 8 slots of 2 bytes (type, target), 23504-23567:
+// Views 1-3, then the NAMplifire view. "TVW1" marked the 3 views of the
+// firmware before it, 23504-23551.
 const uint32_t VIEWS_FORMAT_ADDRESS = 23500;
 const uint32_t VIEWS_ADDRESS = 23504;
-const uint32_t VIEWS_FORMAT = 0x31575654; // "TVW1"
+const uint32_t VIEWS_FORMAT = 0x32575654;       // "TVW2"
+const uint32_t THREE_VIEWS_FORMAT = 0x31575654; // "TVW1"
+const uint8_t THREE_VIEWS = 3;
 // The view flow: how many views (1-8), then 8 views, 23604-23612.
 const uint32_t FLOW_FORMAT_ADDRESS = 23600;
 const uint32_t FLOW_ADDRESS = 23604;
@@ -45,6 +50,8 @@ static_assert(PEDAL_STATE_ADDRESS + sizeof(PedalState) <=
 static_assert(PRESET_LINKS_ADDRESS + sizeof(Link) * PRESET_COUNT <=
                   VIEWS_FORMAT_ADDRESS,
               "The preset links reach the user views");
+static_assert(VIEWS_ADDRESS + sizeof(View) * VIEW_COUNT <= FLOW_FORMAT_ADDRESS,
+              "The views reach the view flow");
 
 static Adafruit_FRAM_SPI fram = Adafruit_FRAM_SPI(FRAM_CS);
 
@@ -251,11 +258,19 @@ void writePresetLink(uint8_t index, const Link *link) {
   writeFram(PRESET_LINKS_ADDRESS + sizeof(Link) * index, link, sizeof(Link));
 }
 
+// The 3 views of an older firmware keep their slots; the NAMplifire view
+// comes after them, as it starts.
 bool readViews(View *views) {
-  if (!hasFormat(VIEWS_FORMAT_ADDRESS, VIEWS_FORMAT)) {
+  if (hasFormat(VIEWS_FORMAT_ADDRESS, VIEWS_FORMAT)) {
+    readFram(VIEWS_ADDRESS, views, sizeof(View) * VIEW_COUNT);
+    return true;
+  }
+  if (!hasFormat(VIEWS_FORMAT_ADDRESS, THREE_VIEWS_FORMAT)) {
     return false;
   }
-  readFram(VIEWS_ADDRESS, views, sizeof(View) * VIEW_COUNT);
+  readFram(VIEWS_ADDRESS, views, sizeof(View) * THREE_VIEWS);
+  namDefaultView(views[NAM_VIEW]);
+  writeViews(views);
   return true;
 }
 
