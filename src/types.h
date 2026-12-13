@@ -46,6 +46,7 @@ enum MSG_TYPE : byte {
   CC_SCROLL_TYPE,
   TAE_TYPE, // BOSS WAZA Tube Amp Expander
   MODE_TYPE,
+  NAM_TYPE, // the NAMplifire on the USB host port (nam_actions.h)
 };
 
 enum MSG_ACTION : byte {
@@ -126,6 +127,7 @@ enum FOOTSWITCH_MODE : byte {
   VIEW_1_MODE,  // do what the slots of a user view say (page perfUser)
   VIEW_2_MODE,
   VIEW_3_MODE,
+  NAM_MODE, // the NAMplifire view (page perfUser): its slots may be NAM links
 };
 const uint8_t FOOTSWITCH_MODE_COUNT = 6;
 const uint8_t VIEW_COUNT = 3;
@@ -214,6 +216,10 @@ enum LINK_TYPE : byte {
   // view.
   LINK_BANK_PRESET,
   LINK_FUNCTION, // target: a VIEW_FUNCTION. Only in a view
+  // The NAMplifire (nam_actions.h). Only in a view.
+  LINK_NAM_BLOCK,    // target: a block (afp::kBlocks) with an "on" parameter
+  LINK_NAM_PRESET,   // target: a NAMplifire preset, 0-127
+  LINK_NAM_FUNCTION, // target: a NAM_FUNCTION
 };
 
 // What a function slot of a view does, for players who would rather have a
