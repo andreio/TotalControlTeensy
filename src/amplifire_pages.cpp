@@ -637,7 +637,7 @@ void stateTexts(const char *&state, const char *&title, const char *&detail) {
   switch (amplifireState()) {
   case amp::LINK_NONE:
     state = "NO PEDAL";
-    title = "NO AMPLIFIRE";
+    title = "NO NAMPLIFIRE";
     detail = "Plug its USB cable into Total Control";
     return;
   case amp::LINK_CONNECTING:
@@ -647,7 +647,7 @@ void stateTexts(const char *&state, const char *&title, const char *&detail) {
     return;
   case amp::LINK_SILENT:
     state = "DSP SILENT";
-    title = "AMPLIFIRE NOT READY";
+    title = "NAMPLIFIRE NOT READY";
     detail = "Its DSP has not started yet";
     return;
   case amp::LINK_STOCK:
@@ -658,7 +658,7 @@ void stateTexts(const char *&state, const char *&title, const char *&detail) {
   case amp::LINK_PROTOCOL:
     state = "OTHER FW";
     title = "OTHER FIRMWARE";
-    detail = "Update Total Control to edit this AmpliFIRE";
+    detail = "Update Total Control to edit this NAMplifire";
     return;
   case amp::LINK_READY:
     state = amplifireSchemaMatches() ? "READY" : "OTHER SCHEMA";

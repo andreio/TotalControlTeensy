@@ -351,7 +351,7 @@ Nothing for the firmware except the `66 01` report. Eight tiles since the AmpliF
 | 8 | mTempo | tempo |
 | 9 | mDevice | device |
 | 10 | mFlow | VIEW FLOW: `flow`, the editor of the view flow. The display opens it by itself; the firmware learns of it from `66 14` |
-| 11 | mAmp | AMPLIFIRE: `amp`. The display opens it by itself (`page amp`); the firmware learns of it from `66 15` |
+| 11 | mAmp | NAMPLIFIRE (AMPLIFIRE until 2026-12-13): `amp`. The display opens it by itself (`page amp`); the firmware learns of it from `66 15` |
 
 ## Shared chrome of pages 2–10, 15–17 and 19
 
@@ -758,10 +758,10 @@ The AmpliFIRE on Total Control's USB host port, edited from here (firmware built
 | 12–27 | bk0–bk15 | the chain's toggles, 88 × 42, the block's name (max 8, din20) | release | `bk%d.txt="COMP"`; `bk%d.picc=60` while the block is on, `=59` while off. A block without an on switch is always dark and opens its parameters |
 | 28–43 | bc0–bc15 | the chevrons, 32 × 42 | release | nothing: the firmware opens `ampParam` for the block |
 | 44 | pnameK | the hotspot over the name's tile that opens the keyboard (as `pnameK` on `preset`) | none | — |
-| 45 | msgT | the line in the middle while nothing can be edited (max 24, din32, cream) | — | `msgT.txt="NO AMPLIFIRE"` |
+| 45 | msgT | the line in the middle while nothing can be edited (max 24, din32, cream) | — | `msgT.txt="NO NAMPLIFIRE"` |
 | 46 | msgD | its second line (max 48, din20, muted) | — | `msgD.txt="Plug its USB cable into Total Control"` |
 
-- **As it loads** the preset row (6–11, 44) and the chain (12–43) are hidden, and `msgT` and `msgD` show their design texts, NO AMPLIFIRE and "Plug its USB cable into Total Control": what a firmware without the link leaves on the page. After `66 15` the firmware sends `vis` for each: the preset row while a pedal with our firmware is connected; the chain while its schema is the firmware's too; `msgT` and `msgD` otherwise, with the state's texts. **The two lines and the chain share their place: send `vis msgT,0` and `vis msgD,0` before any `vis bk%d,1`.**
+- **As it loads** the preset row (6–11, 44) and the chain (12–43) are hidden, and `msgT` and `msgD` show their design texts, NO NAMPLIFIRE and "Plug its USB cable into Total Control": what a firmware without the link leaves on the page. After `66 15` the firmware sends `vis` for each: the preset row while a pedal with our firmware is connected; the chain while its schema is the firmware's too; `msgT` and `msgD` otherwise, with the state's texts. **The two lines and the chain share their place: send `vis msgT,0` and `vis msgD,0` before any `vis bk%d,1`.**
 - With more blocks than sixteen, slot 15 is `MORE 1/2` and a touch on it shows the next ones.
 - **The name** goes through the keyboard as on the other pages, but with 12 characters: OK sends `23 15 0A <0–12 text bytes> FF FF FF` (page 21, `pname` id 10). The firmware's buffer holds it (24 bytes).
 - The display changes no page itself but back, home and the keyboard; the firmware opens `ampParam` and `ampList`.

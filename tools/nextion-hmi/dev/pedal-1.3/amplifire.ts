@@ -12,13 +12,13 @@
 //   preset row loads (- and +, or the number: the list), names (the keyboard, 12 characters) and stores the
 //   pedal's presets; the signal chain is sixteen slots, each a toggle (the block on or off) and a chevron (its
 //   parameters). Nothing of the preset row and the chain shows until the firmware shows it: as it loads the
-//   page says "NO AMPLIFIRE", which is also what a firmware without the link leaves on it.
+//   page says "NO NAMPLIFIRE", which is also what a firmware without the link leaves on it.
 // - page 22 `ampParam`: the parameters of one block, five rows at a time, and under them the selected one's
 //   value with fine (- +) and large (<< >>) steps. A touch on the value opens the list for a choice.
 // - page 23 `ampList`: a list to choose from, eight at a time with 16 characters each (the pick page holds 8):
 //   the pedal's presets (to load, or to store into), an enumeration's values, the cabinets and the amp models
 //   stored in the pedal.
-// - menu: AMPLIFIRE (`mAmp`, id 11), as the eighth tile; MIDI, TEMPO and DEVICE are 120 wide, as the tiles above.
+// - menu: NAMplifire (`mAmp`, id 11; "AmpliFIRE" until 2026-12-13), as the eighth tile; MIDI, TEMPO and DEVICE are 120 wide, as the tiles above.
 // - pictures of its own: each new page's background without the parts the firmware hides and shows
 //   (`amp_bg.png`, `ampparam_bg.png`, `amplist_bg.png`).
 import { DisplayComponent, DisplayPage, DisplayProject, getCatalog, getProjectFile, openProject, pictureUrl, putPicture, saveProject } from "@pane/api";
@@ -188,7 +188,7 @@ window.run = async (session: string, args) => {
 
   // ======================= page 21 amp: the AmpliFIRE ===========================================================
   addPage("amp");
-  chrome("amp", "AmpliFIRE", ["State", "Firmware"], 14, "none", "menu");
+  chrome("amp", "NAMplifire", ["State", "Firmware"], 14, "none", "menu");
   // The preset row: - , the number (a touch opens the list), + , the name (the keyboard), STORE.
   ensure("amp", { ...minus("presetM"), report: "release" }, { x: 0, y: ROW.y, w: 48, h: ROW.h });
   ensure("amp", { name: "presetT", kind: "tile", look: { label: "012", labelLive: true }, firmware: ["label"], report: "release", font: FONT.din28, textLength: 4 }, { x: 48, y: ROW.y, w: 72, h: ROW.h });
@@ -237,7 +237,7 @@ window.run = async (session: string, args) => {
   // What shows while there is nothing to edit: two lines in the middle of the chain's place.
   const CREAM = 63322;
   const MUTED = 42161;
-  plainText("amp", "msgT", { x: 0, y: 140, w: 480, h: 44 }, { font: FONT.din32, pco: CREAM, xcen: 1, ycen: 1, txt: "NO AMPLIFIRE", txt_maxl: 24 });
+  plainText("amp", "msgT", { x: 0, y: 140, w: 480, h: 44 }, { font: FONT.din32, pco: CREAM, xcen: 1, ycen: 1, txt: "NO NAMPLIFIRE", txt_maxl: 24 });
   plainText("amp", "msgD", { x: 0, y: 184, w: 480, h: 32 }, { font: FONT.din20, pco: MUTED, xcen: 1, ycen: 1, txt: "Plug its USB cable into Total Control", txt_maxl: 48 });
   const AMP_HIDDEN = ["presetM", "presetT", "presetP", "pnameA", "pname", "pnameK", "store", ...names("bk%d", 16), ...names("bc%d", 16)];
   pageCode("amp", "codesload", withLines(...AMP_HIDDEN.map((n) => `vis ${n},0`)));
@@ -326,7 +326,7 @@ window.run = async (session: string, args) => {
   menuRow2("mMidi", 0);
   menuRow2("mTempo", 1);
   menuRow2("mDevice", 2);
-  ensure("menu", { name: "mAmp", kind: "button", look: { icon: "mixer", label: "AmpliFIRE" }, report: "none" }, { x: 3 * MENU_ROW2.w, y: MENU_ROW2.y, w: MENU_ROW2.w, h: MENU_ROW2.h });
+  ensure("menu", { name: "mAmp", kind: "button", look: { icon: "mixer", label: "NAMplifire" }, report: "none" }, { x: 3 * MENU_ROW2.w, y: MENU_ROW2.y, w: MENU_ROW2.w, h: MENU_ROW2.h });
   code("menu", "mAmp", "codesup", withLine("page amp"));
   expectIds("menu", { back: 1, top: 2, home: 3, mPresets: 4, mRack: 5, mLoops: 6, mMidi: 7, mTempo: 8, mDevice: 9, mFlow: 10, mAmp: 11 });
 

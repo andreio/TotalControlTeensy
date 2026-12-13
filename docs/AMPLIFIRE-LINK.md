@@ -127,13 +127,13 @@ Built 2026-12-02. The link is there for these pages: everything a player wants t
 from the computer. Loading new cabinets and amp models from files, backups and restores stay with
 the web editor, on the pedal's own USB.
 
-**The way in: SETUP (`menu`, page 1), the eighth tile, AMPLIFIRE** (`mAmp`, id 11, bottom row at
+**The way in: SETUP (`menu`, page 1), the eighth tile, NAMPLIFIRE** (`mAmp`, id 11, bottom row at
 the right). The display opens page `amp` by itself, as VIEW FLOW opens `flow`. To make room the
 bottom row became four tiles of 120 px like the top row: MIDI, TEMPO and DEVICE kept their ids,
 names, looks and events and are 120 instead of 160 px wide (`display/screens/01-menu.png`; the
 old one is in the backup, `/Users/andrei/projects/totalcontrol_teensy/backups/2026-12-02-before-amplifire-pages/screens/01-menu.png`).
 The tile is always there. Without a pedal, and with a firmware built without `AMPLIFIRE_LINK`, the
-page says NO AMPLIFIRE and has only back and home.
+page says NO NAMPLIFIRE and has only back and home.
 
 | Page | id | |
 |---|---|---|
