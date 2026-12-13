@@ -1,9 +1,11 @@
 #include "preset_editor.h"
+#include "amplifire_params.h"
 #include "assign_page.h"
 #include "confirm.h"
 #include "links.h"
 #include "loops_page.h"
 #include "message_info.h"
+#include "nam_actions.h"
 #include "nextion_main.h"
 #include "pedal_state.h"
 #include "perf_pages.h"
@@ -12,6 +14,9 @@
 #include "rack.h"
 #include "storage.h"
 #include "ui.h"
+#ifdef AMPLIFIRE_LINK
+#include "amplifire_pages.h"
+#endif
 
 const size_t CAPTION_SIZE = 11;    // topF0 holds 10 characters
 const uint8_t MESSAGE_ACTIONS = 9; // actS0-actS8: Off .. On Leave
@@ -20,12 +25,12 @@ const uint8_t MESSAGE_TYPES = 5;   // mtypeS0-mtypeS4
 // five of them; mtypeX opens the types page, which has them all.
 const MSG_TYPE MESSAGE_TYPE_OF_CHOICE[MESSAGE_TYPES] = {NONE_TYPE, CC, PC, TCCC,
                                                         TCPC};
-const uint8_t TYPE_TILES = 14; // t0-t13 on the types page
+const uint8_t TYPE_TILES = 15; // t0-t14 on the types page
 const MSG_TYPE TYPE_OF_TILE[TYPE_TILES] = {
     NONE_TYPE,     CC,         PC,        NOTE_TYPE,
     TCCC,          TCPC,       TAE_TYPE,  MODE_TYPE,
     REALTIME_TYPE, DELAY_TYPE, BANK_TYPE, PRESET_TYPE,
-    PC_SCROLL_TYPE, CC_SCROLL_TYPE};
+    PC_SCROLL_TYPE, CC_SCROLL_TYPE, NAM_TYPE};
 
 // Presets page: its bank and the preset picked there, to edit or to copy.
 uint8_t libraryBank = 0;
@@ -46,6 +51,9 @@ Link editLink;
 uint8_t editMessage = 0;
 // The page the user left with unsaved edits, to go back to on Cancel.
 uint8_t presetLeftPage = PRESET_PAGE;
+// The message page shows namP, namA and namB, not the steppers: it loads
+// with the steppers.
+bool namTilesShown = false;
 
 static uint8_t libraryIndex() {
   return libraryBank * PRESETS_PER_BANK + libraryPreset;
@@ -396,6 +404,13 @@ static MessageField numberField(Message *message) {
     break;
   case TAE_TYPE:
     return {&message->ccNumber, 0, TAE_FUNCTION_COUNT - 1};
+  // The preset a NAM message loads. Its block steps on its own
+  // (stepNamBlock).
+  case NAM_TYPE:
+    if (message->omni == NAM_LOAD) {
+      return {&message->pcNumber, 0, 127};
+    }
+    break;
   case TCCC:
   case REALTIME_TYPE:
   case MODE_TYPE:
@@ -434,6 +449,7 @@ static MessageField valueField(Message *message) {
   case BANK_TYPE:
   case PRESET_TYPE:
   case MODE_TYPE:
+  case NAM_TYPE:
   case NONE_TYPE:
     break;
   }
@@ -448,9 +464,48 @@ static MessageField channelField(Message *message) {
   return NO_FIELD;
 }
 
+// A NAM message is shown and changed in its own ways.
+static bool isNamMessage(const Message *message) {
+  return message->type == NAM_TYPE && message->action != TAP;
+}
+
+// A NAM message on a parameter has namP, namA and namB in the place of the
+// steppers.
+static bool hasNamTiles(const Message *message) {
+  return isNamMessage(message) && isNamParamOp(message->omni);
+}
+
+static const char *namNumberCaption(uint8_t op) {
+  if (op == NAM_LOAD) {
+    return "PRESET";
+  }
+  if (isNamBlockOp(op)) {
+    return "BLOCK";
+  }
+  return isNamParamOp(op) ? "PARAMETER" : "";
+}
+
+// Value A, or the step a STEP message keeps in B: namA.
+static const char *namValueCaption(uint8_t op) {
+  switch (op) {
+  case NAM_LOAD:
+    return "NAME";
+  case NAM_PARAM_SET:
+    return "VALUE";
+  case NAM_PARAM_TOGGLE:
+    return "VALUE A";
+  case NAM_PARAM_STEP:
+    return "STEP";
+  }
+  return "";
+}
+
 static const char *numberCaption(const Message *message) {
   if (message->action == TAP) {
     return "NUMBER";
+  }
+  if (isNamMessage(message)) {
+    return namNumberCaption(message->omni);
   }
   switch (message->type) {
   case NOTE_TYPE:
@@ -476,6 +531,9 @@ static const char *valueCaption(const Message *message) {
   if (message->action == TAP) {
     return "VALUE";
   }
+  if (isNamMessage(message)) {
+    return namValueCaption(message->omni);
+  }
   switch (message->type) {
   case NOTE_TYPE:
     return "VELOCITY";
@@ -497,6 +555,16 @@ static const char *valueCaption(const Message *message) {
 // The texts of the number and value steppers. They return false, with "-",
 // for a stepper the message doesn't use: it shows in the muted colour.
 static bool numberText(Message *message, char *text) {
+  // A NAM message's block, by its on switch.
+  if (isNamMessage(message) && isNamBlockOp(message->omni)) {
+    int16_t block = namBlockOf(namMessageParam(message));
+    if (block < 0) {
+      strlcpy(text, "?", NAME_TEXT_SIZE);
+      return false;
+    }
+    formatNamBlock(block, text, sizeof(PresetName));
+    return true;
+  }
   MessageField field = numberField(message);
   if (!field.value) {
     strlcpy(text, "-", NAME_TEXT_SIZE);
@@ -522,6 +590,10 @@ static bool numberText(Message *message, char *text) {
   case TAE_TYPE:
     strlcpy(text, taeFunctionLabel(*field.value), NAME_TEXT_SIZE);
     break;
+  // The NAMplifire's presets are 1-128, as on the pedal.
+  case NAM_TYPE:
+    snprintf(text, NAME_TEXT_SIZE, "%03d", *field.value + 1);
+    break;
   default:
     snprintf(text, NAME_TEXT_SIZE, "%d", *field.value);
     break;
@@ -544,6 +616,14 @@ static bool valueText(Message *message, char *text) {
     escapeName(name, text);
     return true;
   }
+  // The name of the preset a NAM message loads, once the pedal has said it.
+  if (isNamMessage(message) && message->omni == NAM_LOAD) {
+    char presetName[13];
+    if (namPresetName(message->pcNumber, presetName) && presetName[0]) {
+      escapeText(presetName, sizeof(PresetName) - 1, text);
+      return true;
+    }
+  }
   if (!field.value) {
     strlcpy(text, "-", NAME_TEXT_SIZE);
     return false;
@@ -552,11 +632,47 @@ static bool valueText(Message *message, char *text) {
   return true;
 }
 
+static void sendNamTile(const char *name, const char *text, bool used) {
+  char escaped[2 * NAM_PARAM_TEXT_LENGTH + 1];
+  escapeText(text, NAM_PARAM_TEXT_LENGTH, escaped);
+  NEXTION_PRINT("%s.txt=\"%s\"", name, escaped);
+  NEXTION_PRINT("%s.pco=%d", name, fieldColor(used));
+}
+
+// The parameter, value A (or the step) and value B of a NAM message.
+static void updateNamTiles(const Message *message) {
+  int16_t index = namMessageParam(message);
+  char text[NAM_PARAM_TEXT_LENGTH + 1];
+  if (index < 0) {
+    sendNamTile("namP", "?", false);
+    sendNamTile("namA", "-", false);
+    sendNamTile("namB", "-", false);
+    return;
+  }
+  formatNamParam(index, text, sizeof(text));
+  sendNamTile("namP", text, true);
+  if (message->omni == NAM_PARAM_STEP) {
+    formatNamStep(index, namValueB(*message), true, text, sizeof(text));
+  } else {
+    formatNamValue(index, namValueA(*message), true, text, sizeof(text));
+  }
+  sendNamTile("namA", text, true);
+  bool toggle = message->omni == NAM_PARAM_TOGGLE;
+  if (toggle) {
+    formatNamValue(index, namValueB(*message), true, text, sizeof(text));
+  }
+  sendNamTile("namB", toggle ? text : "-", toggle);
+}
+
 static void updateMessageFields() {
   if (nextionPage != MESSAGE_PAGE) {
     return;
   }
   Message *message = editedMessage();
+  if (hasNamTiles(message)) {
+    updateNamTiles(message);
+    return;
+  }
   MessageField channel = channelField(message);
   char text[NAME_TEXT_SIZE];
   bool used = numberText(message, text);
@@ -596,7 +712,9 @@ static void updateMessageOption() {
 }
 
 // What loopsBtn opens: the loops of a Loops message, or the pick page for a
-// Rack or Preset message. No text: the button is hidden.
+// Rack or Preset message. With the link, a NAM message's preset, block or
+// parameter is picked on the NAMplifire's pages. No text: the button is
+// hidden.
 static const char *messageButtonText(const Message *message) {
   if (message->action == TAP) {
     return nullptr;
@@ -607,10 +725,47 @@ static const char *messageButtonText(const Message *message) {
   case TCPC:
   case PRESET_TYPE:
     return "PICK";
+#ifdef AMPLIFIRE_LINK
+  case NAM_TYPE:
+    if (message->omni == NAM_LOAD || isNamBlockOp(message->omni) ||
+        isNamParamOp(message->omni)) {
+      return "PICK";
+    }
+    break;
+#endif
   default:
     break;
   }
   return nullptr;
+}
+
+static void setVisible(const char *const *names, uint8_t count, bool shown) {
+  for (uint8_t i = 0; i < count; i++) {
+    NEXTION_PRINT("vis %s,%d", names[i], shown ? 1 : 0);
+  }
+}
+
+// The steppers or the NAM tiles, each said outright when they change, the
+// hidden ones first: a component that hides leaves the page's background
+// behind it.
+static void showNamTiles(bool shown) {
+  static const char *const STEPPERS[] = {"numM", "numT", "numP",
+                                         "valM", "valT", "valP",
+                                         "chanM", "chanT", "chanP"};
+  static const char *const TILES[] = {"namP", "namA", "namB"};
+  const uint8_t steppers = sizeof(STEPPERS) / sizeof(STEPPERS[0]);
+  const uint8_t tiles = sizeof(TILES) / sizeof(TILES[0]);
+  if (shown == namTilesShown) {
+    return;
+  }
+  namTilesShown = shown;
+  if (shown) {
+    setVisible(STEPPERS, steppers, false);
+    setVisible(TILES, tiles, true);
+  } else {
+    setVisible(TILES, tiles, false);
+    setVisible(STEPPERS, steppers, true);
+  }
 }
 
 // The captions, the fields, the option and the button: what depends on the
@@ -623,7 +778,13 @@ static void updateMessageControls() {
   const char *button = messageButtonText(message);
   NEXTION_PRINT("numL.txt=\"%s\"", numberCaption(message));
   NEXTION_PRINT("valL.txt=\"%s\"", valueCaption(message));
-  NEXTION_PRINT("chanL.txt=\"CHANNEL\"");
+  if (isNamMessage(message)) {
+    NEXTION_PRINT("chanL.txt=\"%s\"",
+                  message->omni == NAM_PARAM_TOGGLE ? "VALUE B" : "");
+  } else {
+    NEXTION_PRINT("chanL.txt=\"CHANNEL\"");
+  }
+  showNamTiles(hasNamTiles(message));
   updateMessageFields();
   updateMessageOption();
   NEXTION_PRINT("vis loopsBtn,%d", button ? 1 : 0);
@@ -671,7 +832,11 @@ static void updateMessagePage() {
   updateMessageControls();
 }
 
-void showMessagePage() { updateMessagePage(); }
+// The page has loaded with the steppers.
+void showMessagePage() {
+  namTilesShown = false;
+  updateMessagePage();
+}
 
 // Round and round: after the last value comes the first. From the function
 // RIG on, a TAE message has a rig number and no option.
@@ -695,6 +860,30 @@ static void stepMessageField(MessageField field, int8_t step) {
     }
     updateMessageOption();
   }
+  updateMessageFields();
+}
+
+// The block of a NAM message, round and round among those that can be
+// switched on and off.
+static void stepNamBlock(int8_t step) {
+  Message *message = editedMessage();
+  int16_t block = namBlockOf(namMessageParam(message));
+  if (block < 0) {
+    block = 0;
+  }
+  for (uint8_t i = 0; i < afp::kBlockCount; i++) {
+    block = (afp::kBlockCount + block + step) % afp::kBlockCount;
+    if (namOnParam(block) >= 0) {
+      break;
+    }
+  }
+  int16_t on = namOnParam(block);
+  if (on < 0) {
+    return;
+  }
+  namSetParamId(*message, namIdOf(on));
+  presetEdited = true;
+  repeatTouch();
   updateMessageFields();
 }
 
@@ -746,12 +935,83 @@ static void askClearMessage() {
   askConfirm(title, detail, clearMessage, nullptr, MESSAGE_PAGE);
 }
 
+#ifdef AMPLIFIRE_LINK
+// What the NAMplifire's pages pick for a NAM message: the block, the
+// parameter, and value A, value B or the step.
+static uint8_t namPickedBlock = 0;
+static uint16_t namPickedParam = 0;
+static int16_t namPickedValue = 0;
+static bool namPickedB = false;
+
+static void onNamBlockPicked() {
+  namSetParamId(*editedMessage(), namIdOf(namOnParam(namPickedBlock)));
+  presetEdited = true;
+}
+
+static void onNamParamPicked() {
+  setNamMessageParam(editedMessage(), namPickedParam);
+  presetEdited = true;
+}
+
+static void onNamValueChanged() {
+  Message *message = editedMessage();
+  if (namPickedB) {
+    namSetValueB(*message, namPickedValue);
+  } else {
+    namSetValueA(*message, namPickedValue);
+  }
+  presetEdited = true;
+}
+
+// loopsBtn and namP: the preset on ampList, the block on amp, the parameter
+// on amp and then ampParam.
+static void pickNamTarget(Message *message) {
+  int16_t index = namMessageParam(message);
+  if (message->omni == NAM_LOAD) {
+    pickAmpPreset(&message->pcNumber, MESSAGE_PAGE, markPresetEdited);
+  } else if (isNamBlockOp(message->omni)) {
+    int16_t block = namBlockOf(index);
+    namPickedBlock = block < 0 ? 0 : block;
+    pickAmpBlock(&namPickedBlock, MESSAGE_PAGE, onNamBlockPicked);
+  } else if (isNamParamOp(message->omni)) {
+    namPickedParam = index < 0 ? 0 : index;
+    pickAmpParam(&namPickedParam, MESSAGE_PAGE, onNamParamPicked);
+  }
+}
+
+// namA and namB: ampParam's value editor on the parameter. namA edits value
+// A, or the step, which a STEP message keeps in B; namB value B of a
+// TOGGLE message.
+static void editNamValue(const Message *message, bool second) {
+  int16_t index = namMessageParam(message);
+  bool step = message->omni == NAM_PARAM_STEP;
+  bool toggle = message->omni == NAM_PARAM_TOGGLE;
+  if (index < 0 || !hasNamTiles(message) || (second && !toggle)) {
+    return;
+  }
+  namPickedB = second || step;
+  namPickedValue = namPickedB ? namValueB(*message) : namValueA(*message);
+  editAmpValue(index, &namPickedValue, step,
+               namPickedB && toggle ? "VALUE B"
+               : step               ? "STEP"
+               : toggle             ? "VALUE A"
+                                    : "VALUE",
+               MESSAGE_PAGE, onNamValueChanged);
+}
+#endif
+
 // loopsBtn: the loops page learns from sys0 where its Back goes.
 static void onMessageButton() {
   Message *message = editedMessage();
   if (!messageButtonText(message)) {
     return;
   }
+#ifdef AMPLIFIRE_LINK
+  if (message->type == NAM_TYPE) {
+    pickNamTarget(message);
+    return;
+  }
+#endif
   if (message->type == TCCC) {
     NEXTION_PRINT("sys0=%d", MESSAGE_PAGE);
     showPage(LOOPS_PAGE);
@@ -763,12 +1023,15 @@ static void onMessageButton() {
 
 static void onMessagePress(uint8_t id) {
   Message *message = editedMessage();
+  bool namBlock = isNamMessage(message) && isNamBlockOp(message->omni);
   switch (id) {
   case MESSAGE_NUM_M:
-    stepMessageField(numberField(message), -1);
-    break;
   case MESSAGE_NUM_P:
-    stepMessageField(numberField(message), 1);
+    if (namBlock) {
+      stepNamBlock(id == MESSAGE_NUM_P ? 1 : -1);
+    } else {
+      stepMessageField(numberField(message), id == MESSAGE_NUM_P ? 1 : -1);
+    }
     break;
   case MESSAGE_VAL_M:
     stepMessageField(valueField(message), -1);
@@ -828,6 +1091,17 @@ void onMessageTouch(uint8_t id, bool pressed) {
   case MESSAGE_LOOPS_T:
     onMessageButton();
     break;
+#ifdef AMPLIFIRE_LINK
+  case MESSAGE_NAM_P:
+    if (hasNamTiles(editedMessage())) {
+      pickNamTarget(editedMessage());
+    }
+    break;
+  case MESSAGE_NAM_A:
+  case MESSAGE_NAM_B:
+    editNamValue(editedMessage(), id == MESSAGE_NAM_B);
+    break;
+#endif
   case MESSAGE_CLEAR:
     askClearMessage();
     break;
@@ -877,7 +1151,7 @@ void onTypesTouch(uint8_t id, bool pressed) {
 
 static bool isPresetEditorPage(uint8_t page) {
   return page == PRESET_PAGE || page == MESSAGE_PAGE || page == LOOPS_PAGE ||
-         page == TYPES_PAGE || page == PICK_PAGE || page == ASSIGN_PAGE ||
+         page == TYPES_PAGE || isPickingPage(page) || page == ASSIGN_PAGE ||
          page == CONFIRM_PAGE;
 }
 

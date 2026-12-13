@@ -227,6 +227,14 @@ static void dispatchTouch(uint8_t page, uint8_t id, bool pressed) {
   default:
     onAmplifireTouch(page, id, pressed);
     break;
+#else
+  // Without the link amp only says that there is no pedal: Back goes to the
+  // menu, as with the link when nothing is picked.
+  case AMP_PAGE:
+    if (!pressed && id == AMP_BACK) {
+      showPage(MENU_PAGE);
+    }
+    break;
 #endif
   }
 }
@@ -261,12 +269,16 @@ static void onPageShown(uint8_t page, uint8_t previous) {
   if (page != FLOW_PAGE) {
     closeFlowEditor();
   }
-  // The view's Edit lasts over the pages that set its slots. From pick the
-  // way back is assign: the view right after pick is Home, which ends it as
-  // any other page does.
-  if ((page != PERF_USER_PAGE && page != ASSIGN_PAGE && page != PICK_PAGE) ||
-      (page == PERF_USER_PAGE && previous == PICK_PAGE)) {
+  // The view's Edit lasts over the pages that set its slots. From a pick
+  // the way back is assign: the view right after a pick is Home, which ends
+  // it as any other page does.
+  if ((page != PERF_USER_PAGE && page != ASSIGN_PAGE &&
+       !isPickingPage(page)) ||
+      (page == PERF_USER_PAGE && isPickingPage(previous))) {
     closeViewEdit();
+  }
+  if (page != PERF_USER_PAGE) {
+    leaveViewPage();
   }
   // Whichever page the user leaves a preset or a rack preset for, main or
   // another: unsaved edits are asked about first.

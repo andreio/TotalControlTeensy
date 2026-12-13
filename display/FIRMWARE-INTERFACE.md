@@ -41,7 +41,7 @@ The display has 24 pages. Page 0 (`main`) keeps the ids of the original firmware
 - **Return page for `loops`.** `sys0` (a global int) holds the page that `loops` returns to: 4 when it was opened from `message`, 6 when it was opened from `rack`. The firmware can read it with `get sys0`, but it also knows from the previous `66`. Since 1.2 the firmware opens `loops` from `message` itself and must send `sys0=4` before `page loops`.
 - **Return page for `menu`.** `sys1` (a global int) holds the performance page shown last: `main` sets it to 0, `perfLoops` to 13, `perfRack` to 14, `perfUser` to 18, each when it loads. Back on `menu` runs `page sys1`, and so does **home on every setup page** since revision 5 (it ran `page main`, which showed `main` for an instant when the footswitches were in another view). After home the firmware therefore receives `66 <the view's page>` (`00`, `0D`, `0E` or `12`), not always `66 00`: whatever it does when `main` appears after a setup page it has to do for the other three as well. Only home on `assign` is different: it reports its touch and changes no page.
 - **Return page for `pick`.** `sys2` (a global int) holds the page that back on `pick` returns to. **The firmware sends it before every `page pick`** (`page 16`): `sys2=4` from `message`, `sys2=19` from `assign`. The startup script starts it at 4, so a firmware that never sends it still comes back to `message`, as before.
-- **Hiding.** `vis NAME,0` hides a component and `vis NAME,1` shows it again; both last until the page is loaded again. A page that has just loaded shows everything, **except `assign`, `message` and `flow`**: their preinitialize code hides every part that can be hidden and blanks the sample values, so that nothing shows that doesn't apply before the firmware has filled the page. After each load of those three the firmware sends `vis NAME,1` or `vis NAME,0` for every hideable part (the lists are with the pages). Where the tables say a component can be hidden, the page's background has nothing drawn in its place, so nothing of it stays on the screen.
+- **Hiding.** `vis NAME,0` hides a component and `vis NAME,1` shows it again; both last until the page is loaded again. A page that has just loaded shows everything, **except `assign`, `message`, `flow`, `perfUser` and the NAMplifire pages (21–23)**: their preinitialize code hides every part that can be hidden and blanks the sample values, so that nothing shows that doesn't apply before the firmware has filled the page. After each load of those pages the firmware sends `vis NAME,1` or `vis NAME,0` for every hideable part (the lists are with the pages). On `perfUser` that is only LEARN and its line (`learnB`, `learnT`), which show on the NAMplifire view alone. Where the tables say a component can be hidden, the page's background has nothing drawn in its place, so nothing of it stays on the screen.
 
 ## Picture numbers
 
@@ -74,7 +74,7 @@ The display has 24 pages. Page 0 (`main`) keeps the ids of the original firmware
 
 The keyboard switches its own pictures; the firmware never sends 38 or 39.
 
-Twenty more pictures are not sheets of a page:
+Twenty-three more pictures are not sheets of a page:
 
 | id | constant | what |
 |---|---|---|
@@ -90,7 +90,7 @@ Twenty more pictures are not sheets of a page:
 | 49 | `PIC_VIEW_LOOP_LIT` | the same, lit |
 | 50 | `PIC_VIEW_RACK` | page `perfUser`: the tiles as a rack preset, dark |
 | 51 | `PIC_VIEW_RACK_LIT` | the same, lit |
-| 52 | `PIC_ASSIGN_BG` | the background of page `assign`: its normal sheet without PRESET, BANK, FUNC, PICK and MOMENTARY, so that `vis NAME,0` leaves nothing of them on the screen. The firmware never sends this number |
+| 52 | `PIC_ASSIGN_BG` | the background of page `assign`: its normal sheet without PRESET, BANK, FUNC, NAM BLOCK, NAM PRESET, NAM FUNC, PICK and MOMENTARY, so that `vis NAME,0` leaves nothing of them on the screen. The firmware never sends this number |
 | 53 | `PIC_FLOW_UNDER` | page `flow`: what its normal sheet is drawn over: the eight blocks of the flow as raised plates, each with the arrow that leads into it. No component shows it; the firmware never sends this number |
 | 54 | `PIC_FLOW_UNDER_LIT` | the same for the lit sheet: every block selected (an orange frame around a deep orange body) |
 | 57 | `PIC_FLOW_BG` | the background of page `flow`: its normal sheet without the blocks and their arrows, so that `vis bN,0` leaves nothing of them. The firmware never sends this number |
@@ -98,8 +98,13 @@ Twenty more pictures are not sheets of a page:
 | 65 | `PIC_AMP_BG` | the background of page `amp`: its normal sheet without the preset row and the chain, so that `vis NAME,0` leaves nothing of them. `msgT` and `msgD` show it. The firmware never sends this number |
 | 66 | `PIC_AMPPARAM_BG` | the background of page `ampParam`: its normal sheet without the five rows |
 | 67 | `PIC_AMPLIST_BG` | the background of page `ampList`: its normal sheet without the eight items |
+| 68 | `PIC_PERFUSER_NAM` | page `perfUser`: the normal sheet with LEARN (dark) and its line in the place of `bankT` and `loopsT`. `learnB` and `learnT` show it; send it as `learnB.picc=68` while not learning |
+| 69 | `PIC_PERFUSER_NAM_LIT` | the same with LEARN lit (an orange frame around a deep orange body, as EDIT): `learnB.picc=69` while learning |
+| 70 | `PIC_MESSAGE_NAM` | page `message`: its background with three tiles in the place of the steppers, the parameter, value A and value B of a NAM message. `namP`, `namA` and `namB` show it. The firmware never sends this number |
 
 65–67 and the sheets of pages 21–23 (59–64) are made by `tools/nextion-hmi/dev/pedal-1.3/amplifire.ts`, which also drew the sheets of `menu` (0, 1) again for its eighth tile; it can be run again on its own result (`node driver.mjs amplifire.ts IN.HMI OUT_DIR` in that folder) and changes nothing then. 34 and 35 are drawn from the sheets of their pages by the build script, not by the Display pane: when the loop tiles of `loops` or the bottom row of `message` are moved or restyled, they have to be made again. 36 and 37 are drawn by the keyboard's script (see "Page 12 `keybdA`"), which then draws the keyboard's sheets over them. 44–52 and 57 are drawn over the sheets of `main`, `perfUser`, `assign` and `flow` by `tools/nextion-hmi/dev/pedal-1.2/views.ts`, which also draws 53, 54 and 58 and then the sheets of `flow` and `perfLoops` over them (as the keyboard's script does for its page), which can be run again on its own result: after the preset tiles of `main`, the tiles of `perfUser`, or the type buttons, PICK or MOMENTARY of `assign` are moved or restyled, or after a change of the theme, run it again (`node driver.mjs views.ts IN.HMI OUT_DIR` in that folder). It keeps every id and sends a picture only when its pixels changed.
+
+68–70 are drawn by `tools/nextion-hmi/dev/pedal-1.4/nam.ts`, which also draws 52 and the sheets of `assign` (42, 43) and `types` (28, 29) again; it can be run again on its own result (`node driver.mjs nam.ts IN.HMI OUT_DIR` in that folder). LEARN, its line and the three NAM tiles are not blocks of the Display pane: they lie over other parts (`bankT`, `loopsT`, the steppers), so they show pictures of their own rather than the page's sheets.
 
 The firmware uses the constant names, never the numbers: they are whatever the build gave.
 
@@ -426,6 +431,9 @@ The firmware knows which message from the `msg%d` touch on page 3. From top to b
 | 39 | loopsT | — (see below) | the LOOPS / PICK button, text half: `loopsT.txt="LOOPS"` or `"PICK"` (max 8, din24) |
 | 32 | clear | release | reset this message to empty. Ask first |
 | 42 | optSync | — | a timer (50 ms) that gives `omniT` the picture of `omni`. Nothing to send |
+| 43 | namP | release | a NAM message's parameter (max 24, din24, 172 px; 16 capitals fit), in the place of `numM`, `numT` and `numP`: `namP.txt="DELAY WET LEVEL"`. A touch picks another (the firmware opens `amp`) |
+| 44 | namA | release | its value A, or the step of a STEP message (max 24, din24, 188 px), in the place of `valM`, `valT` and `valP`: `namA.txt="30 %"`, `"+5 %"`. A touch opens `ampParam` to change it |
+| 45 | namB | release | its value B (a TOGGLE message; max 24, din24, 120 px), in the place of `chanM`, `chanT` and `chanP`: `namB.txt="80 %"`, else `"-"` with `namB.pco=42161`. A touch opens `ampParam` to change it |
 | 5, 12, 18, 22, 26 | act, mtype, num, val, chan | — | art only |
 
 **The action row and the type row.** The display lights the touched one and darkens the others by itself: all nine of `actS0`–`actS8`, and `mtypeS0`–`mtypeS4` (touching one of the five also darkens `mtypeX`; touching `mtypeX` changes nothing). To show a value send `.picc=9` to the chosen one and `.picc=8` to the others, `actS8` and `mtypeX` included.
@@ -437,6 +445,8 @@ The firmware knows which message from the `msg%d` touch on page 3. From top to b
 - Hide a button with both names: `vis omni,0` and `vis omniT,0`; `vis loopsBtn,0` and `vis loopsT,0`. The page's background has nothing drawn there, so nothing stays on the screen. Show them again with `,1`.
 - **As it loads** (`screens/04-message-loaded.png`): `omni`, `omniT`, `loopsBtn` and `loopsT` are hidden, and `numT`, `valT`, `chanT`, `numL` and `valL` are empty. The page's preinitialize code does it (`vis omni,0` … `valL.txt=""`). So after every `66 04` send `vis` with 1 or 0 for all four hideable components, and the five texts. `chanL` (`CHANNEL`), `mtypeX` (`MORE`) and the header keep their design texts.
 - The texts can be sent in any order with the pictures: the halves don't overlap.
+
+**The NAM tiles** (`screens/04-message-nam-toggle.png`). A NAM message that sets, toggles or steps a parameter shows `namP`, `namA` and `namB` in the row of the steppers, which hide: send `vis` with 0 for the nine steppers' parts (`numM`, `numT`, `numP`, `valM`, `valT`, `valP`, `chanM`, `chanT`, `chanP`) and then 1 for the three tiles; the other way round to go back. Hidden first, shown after: the background under the tiles is the steppers', and the tiles cover their row exactly. **As it loads** the three are hidden (`vis namP,0` … in the preinitialize code) and the steppers show. The captions stay: `numL.txt="PARAMETER"`, `valL.txt="VALUE"` (SET), `"VALUE A"` (TOGGLE) or `"STEP"`, `chanL.txt="VALUE B"` (TOGGLE) or `""`.
 
 **The steppers** are minus, a value tile and plus since 1.2, each with its caption above (they were one-body steppers with room for three characters). The ids and names are the old ones.
 
@@ -456,7 +466,13 @@ Shown per type (`-` with `pco=42161` where a field is not used; − and + do not
 | PC scroll | low PC | high PC | channel | `UP` / `DOWN` | hidden |
 | CC scroll | CC number | step | channel | `UP` / `DOWN` | hidden |
 | TAE | function `DELAY` (− and + step through the 8) | RIG `1`–`10` for RIG, else `-` | `-` | `OFF` / `ON` / `TOGGLE` (hidden for RIG) | hidden |
-| Mode | `-` | `-` | `-` | `PRESETS` / `LOOPS` / `RACK` | hidden |
+| Mode | `-` | `-` | `-` | `PRESETS` / `LOOPS` / `RACK` / `VIEW 1` … / `NAMPLIFIRE` | hidden |
+| NAMplifire, LOAD | preset `012`, 1–128 (caption `PRESET`) | its name, once the pedal has said it (`NAME`) | `-` (caption `""`) | the operation: `LOAD`, `PRESET -`, `PRESET +`, `BLOCK OFF`, `BLOCK ON`, `BLOCK TGL`, `SET`, `TOGGLE`, `STEP` | `PICK` (with the link) |
+| NAMplifire, PRESET - / + | `-` | `-` | `-` | as above | hidden |
+| NAMplifire, BLOCK … | the block `DELAY` (`BLOCK`; − and + step through the blocks that have an on switch) | `-` | `-` | as above | `PICK` (with the link) |
+| NAMplifire, SET, TOGGLE, STEP | the NAM tiles (above) | | | as above | `PICK` (with the link) |
+
+With the link (`AMPLIFIRE_LINK`) PICK and the NAM tiles open the NAMplifire's pages to pick for the message: the preset on `ampList`, the block on `amp`, the parameter on `amp` and then `ampParam`, a value on `ampParam` (see "Picking for another page" under page 21). Without it they do nothing and PICK is hidden.
 
 When Action is Tap, the type does not matter and the message uses CC number and channel. A 2nd press message is sent only when an On/Off preset is turned off by a second press (see "Presets and the rack").
 
@@ -640,9 +656,10 @@ Opened by the firmware when `mtypeX` on `message` is touched. Pictures: 28 norma
 | 1 | back | none: the display opens `message` | nothing was changed |
 | 3 | home | none: the display runs `page sys1` (the view page shown last) | — |
 | 4 | topF0 | — | caption MESSAGE: `topF0.txt="B04 A M3"` (max 12) |
-| 5–18 | t0–t13 | release | the types, four to a row, labels drawn: `NONE`, `CC`, `PC`, `NOTE` / `LOOPS`, `RACK`, `TAE`, `VIEW` (the Mode message; it said `MODE` until revision 4) / `START-STOP` (Realtime), `DELAY`, `BANK`, `PRESET` / `PC SCROLL`, `CC SCROLL`. Light the current one with `t%d.picc=29`, the others `=28`. On a touch the firmware sets the type with its defaults and sends `page message` |
+| 5–18 | t0–t13 | release | the types, four to a row, labels drawn: `NONE`, `CC`, `PC`, `NOTE` / `LOOPS`, `RACK`, `TAE`, `VIEW` (the Mode message; it said `MODE` until revision 4) / `START-STOP` (Realtime), `DELAY`, `BANK`, `PRESET` / `PC SCROLL`, `CC SCROLL`, `NAMPLIFIRE`. Light the current one with `t%d.picc=29`, the others `=28`. On a touch the firmware sets the type with its defaults and sends `page message` |
+| 19 | t14 | release | `NAMPLIFIRE`, the third tile of the last row (since 1.4), as the others |
 
-Tile to type: t0 NONE (0), t1 CC (2), t2 PC (1), t3 NOTE (5), t4 LOOPS (3), t5 RACK (4), t6 TAE (12), t7 MODE (13, drawn `VIEW`), t8 REALTIME (6), t9 DELAY (7), t10 BANK (8), t11 PRESET (9), t12 PC_SCROLL (10), t13 CC_SCROLL (11).
+Tile to type: t0 NONE (0), t1 CC (2), t2 PC (1), t3 NOTE (5), t4 LOOPS (3), t5 RACK (4), t6 TAE (12), t7 MODE (13, drawn `VIEW`), t8 REALTIME (6), t9 DELAY (7), t10 BANK (8), t11 PRESET (9), t12 PC_SCROLL (10), t13 CC_SCROLL (11), t14 NAM (14). `screens/15-types-nam.png`.
 
 ## Page 16 `pick`: pick a rack preset or a preset
 
@@ -678,7 +695,7 @@ Defaults (firmware): channel 1; FX LOOP 80, AMP CTL 81, COMP 82, DELAY 83, REVER
 
 ## Page 18 `perfUser`: a user view
 
-The view page of View 1, 2 and 3: one page, the firmware fills it for the view that is shown. `fs0`–`fs3` along the top, `fs4`–`fs7` along the bottom, 120 × 117 each. The strip: the name of the view, the bank, the loops that are on, EDIT, menu. Pictures: 40 normal, 41 lit. `screens/18-perfUser-demo.png` shows it in a song.
+The view page of View 1, 2 and 3 and of the NAMplifire view: one page, the firmware fills it for the view that is shown. `fs0`–`fs3` along the top, `fs4`–`fs7` along the bottom, 120 × 117 each. The strip: the name of the view, the bank, the loops that are on, EDIT, menu. Pictures: 40 normal, 41 lit. `screens/18-perfUser-demo.png` shows it in a song.
 
 | id | name | what | touch | firmware sends |
 |---|---|---|---|---|
@@ -690,9 +707,13 @@ The view page of View 1, 2 and 3: one page, the firmware fills it for the view t
 | 17 | bankT | the bank, orange as the bank name on `main` (max 12, din24, global; 140 px) | — | `bankT.txt="04 SONG"`: at most 11 characters, which fit (`04 HUMBUCKR` is 129 px). `bankT.pco=42161` while the active preset is in another bank than the one shown, `=64325` otherwise |
 | 18 | loopsT | the live loops that are on (max 20, din20, global; 140 px) | — | `loopsT.txt="1 2 4 S1"`, as on `perfRack` |
 | 19, 20 | free | (`swapT`, `loopsI` until revision 7) | — | — |
-| 21 | viewT | the name of the view, orange, at the left end of the strip (max 8, din28, global; 100 px) | release | `viewT.txt="VIEW 2"`. On a touch: the next view of the flow, or `page flow` when the flow has one block |
+| 21 | viewT | the name of the view, orange, at the left end of the strip (max 12 since 1.4, din28, global; 100 px) | release | `viewT.txt="VIEW 2"`. On a touch: the next view of the flow, or `page flow` when the flow has one block. `NAMPLIFIRE` is too wide for din28: the firmware sends `viewT.font=8` (dinc24, the smallest fitted font) for the NAMplifire view and `viewT.font=5` for the others |
+| 22 | learnB | LEARN, in the place of the right part of `loopsT` (300, 117, 80 × 38; a crop of picture 68 or 69). The NAMplifire view only | release | `learnB.picc=69` while learning, `=68` otherwise. A touch starts learning, or stops it |
+| 23 | learnT | the NAMplifire view's line, in the place of `bankT` and the left part of `loopsT` (100, 117, 200 × 38; max 32, dinc24, cream, centred; a crop of picture 68) | — | what learning says, `learnT.txt="DELAY ON: PRESS A SWITCH"` (about 22 capitals fit), or the pedal's preset, `"012 LEAD BOOST"`. `learnT.pco` as wanted: 64325 orange, 63322 cream |
 
 The design texts of the tiles are `SW 1`…`SW 8`. The page sets `sys1=18` when it loads, so back on `menu` returns here.
+
+**The NAMplifire view** (since 1.4; `screens/18-perfUser-nam.png`, `screens/18-perfUser-nam-learn.png`). The strip has LEARN and its line where the other views have the bank and the loops: on the NAMplifire view send `vis bankT,0`, `vis loopsT,0`, then `vis learnT,1`, `vis learnB,1`; on the other views `vis learnB,0`, `vis learnT,0`, then `vis bankT,1`, `vis loopsT,1`. Hidden first, shown after: the parts lie over each other, and a part that hides leaves the page's background (the bank and the loops) behind it. **As it loads** `learnB` and `learnT` are hidden and `learnT` is empty (`screens/18-perfUser-view.png`). The tiles of the NAMplifire's kinds (a block, a preset, a function) have the look of a preset (40 / 41).
 
 **Two lines.** The tiles have `isbr` 1 and `txt_maxl` 16 since revision 5. The two lines stand as one block in the middle of the tile (`screens/18-perfUser-two-lines.png`: `SAVE` over `B04 A`, `TAP` over `120`); see "Fitted fonts" for their font and for how the shorter line is placed. A one-line name stays one line, in the middle of the tile. Two things follow from `isbr`:
 
@@ -701,22 +722,23 @@ The design texts of the tiles are `SW 1`…`SW 8`. The page sets `sys1=18` when 
 
 ## Page 19 `assign`: a link, or a slot of a view
 
-One page for two jobs: the link of the preset being edited (opened by the firmware from `link` on `preset`) and a slot of a view (from a tile of `perfUser` while EDIT is on). From top to bottom: the header, the six types, the target with − and +, and a bottom row of MOMENTARY (left half) and PICK (right half). Pictures: 42 normal, 43 lit; the page's background is picture 52 (`PIC_ASSIGN_BG`).
+One page for two jobs: the link of the preset being edited (opened by the firmware from `link` on `preset`) and a slot of a view (from a tile of `perfUser` while EDIT is on). From top to bottom: the header, the six types, the NAMplifire's three types (since 1.4), the target with − and +, and a bottom row of MOMENTARY (left half) and PICK (right half). Pictures: 42 normal, 43 lit; the page's background is picture 52 (`PIC_ASSIGN_BG`).
 
 | id | name | what | touch | firmware sends |
 |---|---|---|---|---|
 | 1 | back | ← | release only: the display changes no page | `page preset` or `page perfUser` |
 | 2 | top | header "ASSIGN" | — | — |
 | 3 | home | ⌂ | release only | the page of the view the footswitches are in (`page main`, `page perfLoops`, …) |
-| 4 | topF0 | caption FOR (max 12, din20) | — | `topF0.txt="B04 A"` or `"VIEW 2 SW 5"` |
-| 5–10 | kS0–kS5 | the type: NONE, LOOP, RACK, PRESET, BANK (a preset of the shown bank), FUNC, each an icon over the word, 80 × 68 | release | `kS%d.picc=43` for the current type (the whole button lights orange), `=42` for the others. The display lights nothing by itself. For a link: `vis kS3,0`, `vis kS4,0`, `vis kS5,0` |
-| 11, 12 | tgtM, tgtP | − and + | press and release | the previous / next target. Repeat while held is the firmware's, as on the other steppers |
-| 13 | tgtT | the target (max 14, din40; 336 px, 14 capitals fit) | — | `tgtT.txt="3 DRIVE"`, `"012 CLEAN"`, `"B04 A VERSE"`, `"BANK DOWN"`, `"TAP TEMPO"` |
-| 14 | pickBtn | PICK, the right half of the bottom row | release | the firmware sends `sys2=19`, then `page pick`. `vis pickBtn,0` for the types none, loop, bank preset and function; `vis pickBtn,1` to bring it back when the type changes to rack preset or preset |
-| 15 | mom | MOMENTARY: OFF and ON drawn side by side under the caption, the chosen one lit, as FOOT PAIRS on `device`. The left half of the bottom row | release | `mom.picc=43` while the target is momentary, `=42` otherwise; send it on every `66 13` and after each touch. The display changes nothing by itself. `vis mom,0` for every type but loop and rack preset; `vis mom,1` to bring it back |
+| 4 | topF0 | caption FOR (max 12, din20) | — | `topF0.txt="B04 A"`, `"VIEW 2 SW 5"` or `"NAM SW 5"` |
+| 5–10 | kS0–kS5 | the type: NONE, LOOP, RACK, PRESET, BANK (a preset of the shown bank), FUNC, each an icon over the word, 80 × 56 (68 high until 1.4) | release | `kS%d.picc=43` for the current type (the whole button lights orange), `=42` for the others. The display lights nothing by itself. For a link: `vis kS3,0` … `vis kS8,0` |
+| 16–18 | kS6–kS8 | the NAMplifire's types (since 1.4), a row of three under the six, 160 × 56: NAM BLOCK (a block of the pedal that can be switched on and off), NAM PRESET (one of its presets), NAM FUNC (PRESET −, PRESET +). For a slot of a view only | release | as `kS0`–`kS5`: `kS%d.picc=43` / `=42`; `vis` with 1 for a slot, 0 for a link |
+| 11, 12 | tgtM, tgtP | − and + (72 × 52) | press and release | the previous / next target. Repeat while held is the firmware's, as on the other steppers |
+| 13 | tgtT | the target (max 14, din40; 336 × 52, 14 capitals fit) | — | `tgtT.txt="3 DRIVE"`, `"012 CLEAN"`, `"B04 A VERSE"`, `"BANK DOWN"`, `"TAP TEMPO"`, `"DELAY"`, `"012 LEAD BOOST"`, `"PRESET +"` |
+| 14 | pickBtn | PICK, the right half of the bottom row (240 × 56) | release | for a rack preset or a preset the firmware sends `sys2=19`, then `page pick`; for the NAMplifire's types (with the link) it opens `amp` (a block) or `ampList` (a preset, a function) to pick from (see "Picking for another page" under page 21). `vis pickBtn,0` for the types none, loop, bank preset and function, and for the NAMplifire's without the link; `vis pickBtn,1` to bring it back |
+| 15 | mom | MOMENTARY: OFF and ON drawn side by side under the caption, the chosen one lit, as FOOT PAIRS on `device`. The left half of the bottom row (240 × 56) | release | `mom.picc=43` while the target is momentary, `=42` otherwise; send it on every `66 13` and after each touch. The display changes nothing by itself. `vis mom,0` for every type but loop, rack preset and NAM block; `vis mom,1` to bring it back |
 
-- **As it loads** (`screens/19-assign-loaded.png`): `kS3`, `kS4`, `kS5`, `pickBtn` and `mom` are hidden and `tgtT` is empty; NONE, LOOP and RACK show, dark. The page's preinitialize code does it. So after every `66 13` send `vis` with 1 or 0 for all five hideable components, then the texts and the lit type. (Until the last round the page loaded with everything showing and the sample `B04 A VERSE`.)
-- Hidden, `kS3`, `kS4`, `kS5`, `pickBtn` and `mom` leave nothing on the screen, and a touch where they were does nothing. MOMENTARY and PICK each keep their half of the row, so both can show (a rack preset), either alone (`screens/19-assign-link.png`: a loop, MOMENTARY alone; `screens/19-assign-view.png`: a preset, PICK alone), or neither. The other components must not be hidden this way: the background has them drawn.
+- **As it loads** (`screens/19-assign-loaded.png`): `kS3`–`kS8`, `pickBtn` and `mom` are hidden and `tgtT` is empty; NONE, LOOP and RACK show, dark. The page's preinitialize code does it. So after every `66 13` send `vis` with 1 or 0 for all eight hideable components, then the texts and the lit type. (Until the last round the page loaded with everything showing and the sample `B04 A VERSE`.) `screens/19-assign-nam-block.png`, `-nam-preset.png`, `-nam-func.png` show the NAMplifire's types.
+- Hidden, `kS3`–`kS8`, `pickBtn` and `mom` leave nothing on the screen, and a touch where they were does nothing. MOMENTARY and PICK each keep their half of the row, so both can show (a rack preset), either alone (`screens/19-assign-link.png`: a loop, MOMENTARY alone; `screens/19-assign-view.png`: a preset, PICK alone), or neither. The other components must not be hidden this way: the background has them drawn.
 - back, home, − , + and PICK show a pressed look while touched, by themselves.
 
 ## Page 20 `flow`: the editor of the view flow
@@ -746,12 +768,12 @@ The AmpliFIRE on Total Control's USB host port, edited from here (firmware built
 
 | id | name | what | touch | firmware sends |
 |---|---|---|---|---|
-| 1 | back | ← `menu`, by itself | none | — |
+| 1 | back | ← | release only since 1.4: the display changes no page | `page menu`; while picking, the page the pick is for |
 | 3 | home | `page sys1`, by itself | none | — |
-| 4 | topF0 | STATE (max 14, din20) | — | `topF0.txt="READY"`; `NO PEDAL`, `CONNECTING`, `DSP SILENT`, `ATOMIC FW`, `OTHER FW`, `OTHER SCHEMA` |
+| 4 | topF0 | STATE (max 14, din20) | — | `topF0.txt="READY"`; `NO PEDAL`, `CONNECTING`, `DSP SILENT`, `ATOMIC FW`, `OTHER FW`, `OTHER SCHEMA`; while picking `PICK A BLOCK` or `PICK PARAMETER` |
 | 5 | topF1 | FIRMWARE (max 14) | — | `topF1.txt="0.1.0"`: the DSP firmware's version; `""` while unknown |
 | 6 | presetM | − | release | nothing to show: the firmware loads the preset before (`LOAD`) and fills the page again |
-| 7 | presetT | the preset's number (max 4, din28) | release | `presetT.txt="012"`, `"---"` while unknown. A touch opens `ampList` with the presets, to load one |
+| 7 | presetT | the preset's number (max 4, din28) | release | `presetT.txt="012"`, 1–128 as on the pedal (0–127 until 1.4), `"---"` while unknown. A touch opens `ampList` with the presets, to load one |
 | 8 | presetP | + | release | the preset after |
 | 9, 10 | pnameA, pname | PRESET NAME: a name field, max **12** (din24) | the keyboard (below) | `pname.txt="LEAD BOOST"` |
 | 11 | store | STORE, orange | release | opens `ampList` with the presets, to store into |
@@ -764,7 +786,16 @@ The AmpliFIRE on Total Control's USB host port, edited from here (firmware built
 - **As it loads** the preset row (6–11, 44) and the chain (12–43) are hidden, and `msgT` and `msgD` show their design texts, NO NAMPLIFIRE and "Plug its USB cable into Total Control": what a firmware without the link leaves on the page. After `66 15` the firmware sends `vis` for each: the preset row while a pedal with our firmware is connected; the chain while its schema is the firmware's too; `msgT` and `msgD` otherwise, with the state's texts. **The two lines and the chain share their place: send `vis msgT,0` and `vis msgD,0` before any `vis bk%d,1`.**
 - With more blocks than sixteen, slot 15 is `MORE 1/2` and a touch on it shows the next ones.
 - **The name** goes through the keyboard as on the other pages, but with 12 characters: OK sends `23 15 0A <0–12 text bytes> FF FF FF` (page 21, `pname` id 10). The firmware's buffer holds it (24 bytes).
-- The display changes no page itself but back, home and the keyboard; the firmware opens `ampParam` and `ampList`.
+- The display changes no page itself but home and the keyboard; the firmware opens `ampParam` and `ampList`, and since 1.4 it follows back too (a firmware without the link sends `page menu`).
+
+### Picking for another page
+
+Since 1.4 the three pages also pick for `message` and `assign`: a NAM message's preset, block, parameter and values, and the NAMplifire target of a view's slot. The firmware opens them for it and goes back to the page the pick is for when something is picked, or on back where the pick opened; home ends a pick as it ends any page. A pick needs no pedal: blocks and parameters come from `src/amplifire_params.h`, presets show their numbers alone until a pedal says their names, and a value starts from what the message holds. Nothing new on the display:
+
+- **a block** (`amp`): `topF0.txt="PICK A BLOCK"`, the preset row hidden, the chain only of the blocks that can be switched on and off, the chosen one lit (`bk%d.picc=60`). A touch on a block, body or chevron, picks it.
+- **a parameter** (`amp`, then `ampParam`): `topF0.txt="PICK PARAMETER"`, every block, the one of the chosen parameter lit. A block opens `ampParam` (`topF1.txt="PICK 1/3"`), where a touch on a row picks its parameter; back there goes back to `amp`.
+- **a value or a step** (`ampParam`): the parameter's block, its row selected (`topF1.txt="VALUE A 1/6"`, `"STEP 1/6"`), and its value under the rows to change with the steps and, for a choice, `ampList`. Each value tried is set on the pedal. A step stays on the Teensy: `valT.txt="+5 %"`. Back goes back with what was set.
+- **a preset or a function** (`ampList`): `topF0.txt="PRESET"` (`i%d.txt="012 LEAD BOOST"`, or `"012"` without a pedal) or `"FUNCTION"` (`PRESET -`, `PRESET +`). A touch on an item picks it.
 
 ## Page 22 `ampParam`: one block's parameters
 
@@ -772,10 +803,10 @@ Five rows at a time: each a name at the left and its value at the right (one til
 
 | id | name | what | touch | firmware sends |
 |---|---|---|---|---|
-| 1 | back | ← `amp`, by itself | none | — |
+| 1 | back | ← | release only since 1.4: the display changes no page | `page amp`; while picking a value, the page the pick is for |
 | 3 | home | `page sys1`, by itself | none | — |
 | 4 | topF0 | BLOCK (max 14) | — | `topF0.txt="COMPRESSOR"` |
-| 5 | topF1 | PAGE (max 14) | — | `topF1.txt="1/3"` |
+| 5 | topF1 | PAGE (max 14) | — | `topF1.txt="1/3"`; while picking, what for: `"VALUE A 1/3"` |
 | 6–20 | n0A, n0, n0H … n4A, n4, n4H | the rows' names: the art (A), the text (max 16, din20, left), the touch (H, a hotspot one pixel larger) | H: release | `n%d.txt="Threshold"`; the selected row `n%dA.picc=62` and `n%d.picc=62`, the others 61 |
 | 21–35 | v0A, v0, v0H … v4A, v4, v4H | the rows' values (max 14, din20, right), as the names | H: release | `v%d.txt="-24.5 dB"`; lit with its name |
 | 36, 37 | upB, downB | ▲, ▼ | release | the five rows before, after |
@@ -792,11 +823,11 @@ Eight at a time, two columns of four, each up to 16 characters: the pedal's pres
 
 | id | name | what | touch | firmware sends |
 |---|---|---|---|---|
-| 1 | back | ← | release | the page the list was opened from: `page amp` or `page ampParam` |
+| 1 | back | ← | release | the page the list was opened from: `page amp` or `page ampParam`; for a pick of a preset or a function, the page the pick is for |
 | 3 | home | `page sys1`, by itself | none | — |
 | 4 | topF0 | FOR (max 14) | — | `topF0.txt="PRESET"`; `STORE TO`, `CABINET`, `AMP MODEL`, or the parameter's name |
 | 5, 6 | pageM, pageP | −, + | press and release | the eight before, after (round) |
-| 7 | pageT | the range (max 16, din28) | — | `pageT.txt="000-007"` (presets), `"00-07 OF 64"` (cabinets, models), `"1-4 OF 4"` (values) |
+| 7 | pageT | the range (max 16, din28) | — | `pageT.txt="001-008"` (presets, 1–128 since 1.4), `"00-07 OF 64"` (cabinets, models), `"1-4 OF 4"` (values, functions) |
 | 8–31 | i0A, i0, i0H … i7A, i7, i7H | the items, 239 × 41: the art, the text (max 16, din24, left), the touch | H: release | `i%d.txt="012 LEAD BOOST"` (`"012 -"` an empty slot); the current one `i%dA.picc=64` and `i%d.picc=64`, the others 63 |
 
 - **As it loads** the items are hidden and `pageT` is empty; the firmware shows those there are.
@@ -817,7 +848,6 @@ presets --edit--> preset;  preset --msg0..7--> message
 rack --rpLoopsH (sys0=6)--> loops;  loops back --> page sys0
 back: presets/rack/loopNames/midi/tempo/device --> menu;  preset --> presets;  message --> preset
 back: types --> message;  pick --> page sys2 (message or assign: the firmware sets it);  tae --> midi
-back: amp --> menu;  ampParam --> amp
 home on every setup page but assign --> page sys1 (the view page shown last)
 ```
 
@@ -835,11 +865,19 @@ flow --fs7 (DONE)--> the page of the view at the flow's position;  7 + 8 held --
 midi --taeBtn--> tae
 amp --bc0..15 (or bk0..15 of a block without an on switch)--> ampParam;  amp --presetT, store--> ampList
 ampParam --valT (a choice)--> ampList;  ampList --i0..7--> amp (load) | confirm (store) | ampParam (a value);  ampList --back--> amp | ampParam
+amp --back--> menu;  ampParam --back--> amp   (since 1.4 reported; the display used to do these two by itself)
+perfUser --learnB--> nothing: learning starts or stops
+picks: message --loopsBtn, namP--> ampList (a preset) | amp (a block, a parameter);  message --namA, namB--> ampParam (a value)
+       assign --pickBtn--> amp (a NAM block) | ampList (a NAM preset, a NAM function)
+       amp --bk/bc--> the page the pick is for (a block) | ampParam (a parameter);  ampParam --n%dH, v%dH--> the page the pick is for (a parameter)
+       ampList --i0..7--> the page the pick is for (a preset, a function);  back where the pick opened --> the page the pick is for
 ```
 
 The firmware also opens and closes `confirm`, sends the page of the stored footswitch mode after power-on, and may send `page main` at any time (for example after a footswitch press while a setup page is open).
 
 ## Which firmware works with this display
+
+**The NAMplifire switches** (1.4, 2026-12-13; made by `tools/nextion-hmi/dev/pedal-1.4/nam.ts`) need the firmware of 1.4: `assign` has the NAMplifire's three types (`kS6`–`kS8`, 16–18) and a new layout, `types` has NAMPLIFIRE (`t14`, 19), `perfUser` has LEARN and its line (`learnB`, `learnT`, 22–23), `message` has the NAM tiles (`namP`, `namA`, `namB`, 43–45), and back on `amp` and `ampParam` reports instead of changing the page. No existing id moved (`hmi ids OLD --diff NEW`). With an older firmware back on `amp` and `ampParam` does nothing: home still leaves.
 
 **The AmpliFIRE pages** (pages 21–23, 2026-12-02) need a firmware built with `AMPLIFIRE_LINK` (`docs/AMPLIFIRE-LINK.md`) to show anything but their loading state. Nothing else changed for the firmware: `menu` has the AMPLIFIRE tile (`mAmp`, 11), which the display follows by itself, and its bottom row is four tiles of 120 px. A firmware without the link, or with it and no pedal, shows `amp` as it loads: NO AMPLIFIRE, back and home. `hmi ids display/TotalControl.HMI --firmware` reports no mismatch against the sources with the pages (24 page ids, 550 touch ids, 131 commands). Nothing of it has run on the pedal or with an AmpliFIRE.
 

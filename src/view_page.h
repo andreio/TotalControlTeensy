@@ -2,11 +2,13 @@
 
 #include <Arduino.h>
 
-// Page perfUser: the user view the footswitches are in (View 1, 2 or 3). A
-// tile per footswitch shows its slot's target and does on a touch what the
-// footswitch does on a short press; with Edit on, a touch opens the assign
-// page for the slot instead. Edit stays on over the assign and pick pages,
-// so that one slot after the other can be set.
+// Page perfUser: the user view the footswitches are in (View 1, 2 or 3, or
+// the NAMplifire view). A tile per footswitch shows its slot's target and
+// does on a touch what the footswitch does on a short press; with Edit on, a
+// touch opens the assign page for the slot instead. Edit stays on over the
+// assign and pick pages, so that one slot after the other can be set. The
+// NAMplifire view has LEARN (nam_actions.h) and its status line where the
+// others show the bank and the loops.
 
 // Fills the page: the view's name, Edit, and the rest.
 void showPerfUserPage();
@@ -26,5 +28,7 @@ void processPerfUser();
 // A page that is not the view's, nor one that sets its slots, shows: Edit
 // is off.
 void closeViewEdit();
+// Another page than perfUser shows: the NAMplifire view is hidden.
+void leaveViewPage();
 // A view was written from outside (SysEx).
 void onViewWritten(uint8_t view);

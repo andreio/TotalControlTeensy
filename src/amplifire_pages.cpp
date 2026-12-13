@@ -5,6 +5,7 @@
 #include "amplifire_pages.h"
 #include "amplifire_link.h"
 #include "confirm.h"
+#include "nam_actions.h"
 #include "nextion_main.h"
 #include "ui.h"
 #include <string.h>
@@ -37,11 +38,22 @@ enum Dirty : uint8_t {
   DRAW_VALUES = 8,  // ampParam: the values only
   DRAW_LIST = 16,   // ampList
 };
-enum ListMode : uint8_t { LIST_LOAD, LIST_STORE, LIST_ENUM, LIST_CAB, LIST_NAM };
+enum ListMode : uint8_t { LIST_LOAD, LIST_STORE, LIST_ENUM, LIST_CAB, LIST_NAM, LIST_PRESET, LIST_FUNCTION };
 enum SlotKind : int8_t { NOT_A_SLOT = -1, SLOT_CAB = 0, SLOT_NAM = 1 };
 
 bool started = false;
 Screen screen = SCREEN_NONE;
+// Picking for another page (amplifire_pages.h): what is picked, where it goes
+// and the page to go back to.
+enum PickMode : uint8_t { PICK_NONE, PICK_PRESET, PICK_BLOCK, PICK_PARAM, PICK_FUNCTION, PICK_VALUE, PICK_STEP };
+PickMode pickMode = PICK_NONE;
+uint8_t pickReturn = MESSAGE_PAGE;
+void (*pickDone)() = nullptr;
+uint8_t *pickByte = nullptr;   // a preset, a block, a function
+uint16_t *pickIndex = nullptr; // a parameter
+int16_t *pickValue = nullptr;  // a value, or a step
+uint16_t pickParam = 0;        // the parameter of that value
+char pickCaption[15] = "";
 uint8_t dirty = 0;
 bool backToAmp = false; // the link went down under ampParam or ampList
 // Every refresh starts a new generation: replies to an older one are late.
@@ -50,6 +62,7 @@ uint16_t generation = 0;
 // ---- the chain ---------------------------------------------------------
 uint8_t chain[afp::kBlockCount]; // the blocks that are no part of another
 uint8_t chainCount = 0;
+bool chainSwitched = false; // only the blocks with an on switch
 uint8_t chainPage = 0;
 int16_t onParam[afp::kBlockCount]; // its "on" switch, -1 for none
 int8_t blockOn[afp::kBlockCount];  // -1 unknown
@@ -85,6 +98,7 @@ int16_t listChosen = -1;
 char itemName[ITEMS][NAME_LEN + 1];
 uint8_t itemState[ITEMS];
 bool itemsKnown = false;
+bool namesKnown = false; // without the pedal a list of slots shows numbers only
 uint8_t storeTarget = 0;
 
 // ---- small helpers --------------------------------------------------------
@@ -219,13 +233,47 @@ void formatValue(uint16_t index, int16_t raw, char *out, size_t size) {
   }
 }
 
+// A step of the parameter, with its sign: "+1.5 dB", "-2".
+void formatStep(uint16_t index, int16_t step, char *out, size_t size) {
+  const afp::Param &p = afp::kParams[index];
+  if (p.type != afp::Type::Value) {
+    snprintf(out, size, "%+d", step);
+    return;
+  }
+  char number[TEXT];
+  formatNumber(p, step, number, sizeof(number));
+  snprintf(out, size, "%s%s", step > 0 ? "+" : "", number);
+}
+
 int16_t valueOf(uint16_t index) {
   return index >= rangeLo && index < rangeHi ? values[index - rangeLo] : 0;
 }
 
+bool picking() { return pickMode != PICK_NONE; }
+// Picking a value or a step: ampParam edits that one parameter.
+bool pickingValue() { return pickMode == PICK_VALUE || pickMode == PICK_STEP; }
+
+void clearPick() {
+  pickMode = PICK_NONE;
+  pickCaption[0] = '\0';
+}
+
+// The pick is over: with a choice, the page it is for hears of it first.
+void endPick(bool picked) {
+  const uint8_t back = pickReturn;
+  void (*done)() = pickDone;
+  clearPick();
+  if (picked) {
+    done();
+  }
+  showPage(back);
+}
+
 // ---- the chain -----------------------------------------------------------
-void buildChain() {
+// `switched`: only the blocks that can be switched on and off.
+void buildChain(bool switched) {
   chainCount = 0;
+  chainSwitched = switched;
   for (uint8_t b = 0; b < afp::kBlockCount; b++) {
     const afp::Block &block = afp::kBlocks[b];
     onParam[b] = -1;
@@ -237,7 +285,7 @@ void buildChain() {
         break;
       }
     }
-    if (block.of == b) {
+    if (block.of == b && (!switched || onParam[b] >= 0)) {
       chain[chainCount++] = b;
     }
   }
@@ -302,7 +350,8 @@ void refreshAmp() {
     blockOn[b] = -1;
   }
   dirty |= DRAW_AMP | DRAW_ON;
-  if (amplifireConnected()) {
+  // A pick shows the blocks only: nothing is asked.
+  if (amplifireConnected() && !picking()) {
     amplifireRequest(afp::OP_NAME_GET, nullptr, 0, onName, tagged(0));
   }
 }
@@ -310,7 +359,9 @@ void refreshAmp() {
 // ---- SET, one at a time -----------------------------------------------------
 void onSet(void *, const amp::Reply &reply);
 
+// Learn (nam_actions.h) hears of every value set here.
 void sendSet(uint16_t index, int16_t value) {
+  namNoteChange(index, value);
   if (setBusy) {
     setWaiting = true;
     waitingIndex = index;
@@ -357,16 +408,22 @@ bool isWhenParam(uint16_t index) {
   return false;
 }
 
+// Without the pedal's values a pick can't tell which parts apply.
+bool valuesOffline() { return !amplifireSchemaMatches(); }
+
 // The block's own parameters, then those of its parts that apply: a part
-// for one drive model shows only while that model is chosen.
+// for one drive model shows only while that model is chosen. A value being
+// picked shows every part (its own may not apply now), and so does a pick
+// without the pedal's values.
 void buildRows() {
+  const bool allParts = pickingValue() || (pickMode == PICK_PARAM && valuesOffline());
   rowCount = 0;
   for (uint8_t c = 0; c < afp::kBlockCount; c++) {
     const afp::Block &block = afp::kBlocks[c];
     if (block.of != paramBlock) {
       continue;
     }
-    if (c != paramBlock && block.whenParam >= 0 &&
+    if (c != paramBlock && block.whenParam >= 0 && !allParts &&
         valueOf(block.whenParam) != block.whenValue) {
       continue;
     }
@@ -379,6 +436,13 @@ void buildRows() {
   }
   if (rowSel >= rowCount) {
     rowSel = rowCount ? rowCount - 1 : 0;
+  }
+  if (pickingValue()) {
+    for (uint16_t r = 0; r < rowCount; r++) {
+      if (rows[r] == pickParam) {
+        rowSel = r;
+      }
+    }
   }
   rowTop = rowSel - rowSel % ROWS;
 }
@@ -397,10 +461,25 @@ void onValues(void *ctx, const amp::Reply &reply) {
   fetchValues(from + GETN_MAX);
 }
 
-// The whole range, 29 values a request.
+// A value being picked shows as it is in the message, until it is changed.
+void valuesFetched() {
+  if (pickMode == PICK_VALUE && pickParam >= rangeLo && pickParam < rangeHi) {
+    values[pickParam - rangeLo] = *pickValue;
+  }
+}
+
+// The whole range, 29 values a request. A pick without the pedal starts
+// from the parameters' defaults.
 void fetchValues(uint16_t from) {
   const uint16_t size = rangeHi - rangeLo;
+  if (from == 0 && valuesOffline()) {
+    for (uint16_t i = 0; i < size; i++) {
+      values[i] = afp::kParams[rangeLo + i].def;
+    }
+    from = size;
+  }
   if (from >= size) {
+    valuesFetched();
     valuesKnown = true;
     buildRows();
     dirty |= DRAW_PARAM;
@@ -470,6 +549,14 @@ int16_t stepped(uint16_t index, int16_t raw, int dir, bool large) {
   return (int16_t)(v < p.min ? p.min : v > p.max ? p.max : v);
 }
 
+// The value being picked follows each change, which plays on the pedal.
+void notePicked(uint16_t index, int16_t value) {
+  if (pickMode == PICK_VALUE && index == pickParam) {
+    *pickValue = value;
+    pickDone();
+  }
+}
+
 void changeSelected(int16_t value) {
   if (!valuesKnown || rowSel >= rowCount) {
     return;
@@ -480,12 +567,42 @@ void changeSelected(int16_t value) {
   }
   storeValue(index, value);
   sendSet(index, value);
+  notePicked(index, value);
   if (isWhenParam(index)) {
     buildRows();
     dirty |= DRAW_PARAM;
   } else {
     dirty |= DRAW_VALUES;
   }
+}
+
+// The largest step a parameter can take: from one end to the other.
+int16_t stepSpan(const afp::Param &p) {
+  switch (p.type) {
+  case afp::Type::Switch:
+    return 1;
+  case afp::Type::Enum:
+    return p.nvalues > 1 ? p.nvalues - 1 : 1;
+  case afp::Type::Value:
+  case afp::Type::Ref:
+    break;
+  }
+  return p.max - p.min;
+}
+
+// A step being picked: fine is one raw step (one item), large a twentieth of
+// the range (four items). It stays on the Teensy: a step is no value.
+void changeStep(int dir, bool large) {
+  const afp::Param &p = afp::kParams[pickParam];
+  const int16_t span = stepSpan(p);
+  int32_t by = 1;
+  if (large) {
+    by = p.type == afp::Type::Enum ? 4 : p.type == afp::Type::Switch ? 1 : span / 20;
+  }
+  const int32_t step = *pickValue + dir * (by < 1 ? 1 : by);
+  *pickValue = (int16_t)(step < -span ? -span : step > span ? span : step);
+  pickDone();
+  dirty |= DRAW_VALUES;
 }
 
 // ---- the list ----------------------------------------------------------------
@@ -525,7 +642,8 @@ void fetchItems(uint8_t from) {
 
 void refreshList() {
   generation++;
-  itemsKnown = listMode == LIST_ENUM;
+  namesKnown = amplifireConnected();
+  itemsKnown = listMode == LIST_ENUM || listMode == LIST_FUNCTION || !namesKnown;
   for (uint8_t k = 0; k < ITEMS; k++) {
     itemName[k][0] = '\0';
     itemState[k] = afp::SLOT_EMPTY;
@@ -546,6 +664,14 @@ void openList(ListMode mode, uint8_t from, uint16_t param) {
   case LIST_STORE:
     listCount = client.hasInfo() ? client.info().presets : afp::kPresetCount;
     listChosen = mode == LIST_LOAD ? amplifirePreset() : -1;
+    break;
+  case LIST_PRESET:
+    listCount = client.hasInfo() ? client.info().presets : afp::kPresetCount;
+    listChosen = *pickByte;
+    break;
+  case LIST_FUNCTION:
+    listCount = NAM_FUNCTION_COUNT;
+    listChosen = *pickByte;
     break;
   case LIST_CAB:
     listCount = client.hasInfo() ? client.info().cabs : afp::kCabCount;
@@ -585,9 +711,9 @@ void choose(uint16_t at) {
     char escaped[2 * NAME_LEN + 1];
     escapeText(itemName[k], NAME_LEN, escaped);
     if (k < ITEMS && itemState[k] != afp::SLOT_EMPTY && escaped[0]) {
-      snprintf(detail, sizeof(detail), "Over %03u %s.", at, escaped);
+      snprintf(detail, sizeof(detail), "Over %03u %s.", at + 1, escaped);
     } else {
-      snprintf(detail, sizeof(detail), "Into %03u, an empty slot.", at);
+      snprintf(detail, sizeof(detail), "Into %03u, an empty slot.", at + 1);
     }
     askConfirm("Store preset?", detail, storeYes, nullptr, AMP_PAGE);
     return;
@@ -597,10 +723,16 @@ void choose(uint16_t at) {
   case LIST_NAM:
     storeValue(listParam, at);
     sendSet(listParam, at);
+    notePicked(listParam, at);
     if (isWhenParam(listParam)) {
       buildRows();
     }
     showPage(AMP_PARAM_PAGE);
+    return;
+  case LIST_PRESET:
+  case LIST_FUNCTION:
+    *pickByte = at;
+    endPick(true);
     return;
   }
 }
@@ -687,10 +819,15 @@ void drawAmp() {
     const uint8_t *v = client.versions();
     snprintf(firmware, sizeof(firmware), "%u.%u.%u", v[4], v[5], v[6]);
   }
+  // A pick shows the blocks of the parameter table, pedal or not.
+  if (picking()) {
+    state = pickMode == PICK_BLOCK ? "PICK A BLOCK" : "PICK PARAMETER";
+    firmware[0] = '\0';
+  }
   sendText("topF0", state);
   sendText("topF1", firmware);
-  const bool presets = amplifireConnected();
-  const bool blocks = amplifireSchemaMatches();
+  const bool presets = amplifireConnected() && !picking();
+  const bool blocks = amplifireSchemaMatches() || picking();
   // The two lines and the chain share their place: one goes before the
   // other shows.
   if (blocks) {
@@ -704,7 +841,7 @@ void drawAmp() {
     char number[8];
     const int16_t preset = amplifirePreset();
     if (preset >= 0) {
-      snprintf(number, sizeof(number), "%03d", preset);
+      snprintf(number, sizeof(number), "%03d", preset + 1);
     } else {
       strlcpy(number, "---", sizeof(number));
     }
@@ -735,13 +872,24 @@ void drawAmp() {
   }
 }
 
+// The block that is chosen now, when picking: lit as a block that is on.
+int16_t pickedBlock() {
+  if (pickMode == PICK_BLOCK) {
+    return *pickByte;
+  }
+  if (pickMode == PICK_PARAM && *pickIndex < afp::kParamCount) {
+    return afp::kBlocks[afp::kParams[*pickIndex].block].of;
+  }
+  return -1;
+}
+
 void drawOn() {
-  if (!amplifireSchemaMatches()) {
+  if (!amplifireSchemaMatches() && !picking()) {
     return;
   }
   for (uint8_t s = 0; s < SLOTS; s++) {
     const int16_t block = slotBlock(s);
-    const bool on = block >= 0 && blockOn[block] == 1;
+    const bool on = block >= 0 && (picking() ? block == pickedBlock() : blockOn[block] == 1);
     if (block >= 0 || isMore(s)) {
       picture("bk%d", s, on ? PIC_GEN_AMP_SHEET_LIT : PIC_GEN_AMP_SHEET_NORMAL);
     }
@@ -758,7 +906,9 @@ void drawParamValues() {
     }
   }
   text[0] = '\0';
-  if (valuesKnown && rowSel < rowCount) {
+  if (pickMode == PICK_STEP) {
+    formatStep(pickParam, *pickValue, text, sizeof(text));
+  } else if (valuesKnown && rowSel < rowCount) {
     formatValue(rows[rowSel], valueOf(rows[rowSel]), text, sizeof(text));
   }
   sendText("valT", text);
@@ -770,7 +920,8 @@ void drawParam() {
   upper(text);
   sendText("topF0", text);
   const uint16_t pages = rowCount ? (rowCount + ROWS - 1) / ROWS : 1;
-  snprintf(text, sizeof(text), "%u/%u", rowTop / ROWS + 1, pages);
+  // A pick says what it is for: "VALUE A 1/2".
+  snprintf(text, sizeof(text), "%s%s%u/%u", pickCaption, picking() ? " " : "", rowTop / ROWS + 1, pages);
   sendText("topF1", valuesKnown ? text : "");
   for (uint8_t r = 0; r < ROWS; r++) {
     const uint16_t at = rowTop + r;
@@ -796,7 +947,11 @@ void drawList() {
   char text[TEXT + 1];
   switch (listMode) {
   case LIST_LOAD:
+  case LIST_PRESET:
     strlcpy(text, "PRESET", sizeof(text));
+    break;
+  case LIST_FUNCTION:
+    strlcpy(text, "FUNCTION", sizeof(text));
     break;
   case LIST_STORE:
     strlcpy(text, "STORE TO", sizeof(text));
@@ -814,9 +969,10 @@ void drawList() {
   }
   sendText("topF0", text);
   const uint16_t last = listFirst + ITEMS <= listCount ? listFirst + ITEMS - 1 : listCount - 1;
-  if (listMode == LIST_LOAD || listMode == LIST_STORE) {
-    snprintf(text, sizeof(text), "%03u-%03u", listFirst, last);
-  } else if (listMode == LIST_ENUM) {
+  const bool presets = listMode == LIST_LOAD || listMode == LIST_STORE || listMode == LIST_PRESET;
+  if (presets) {
+    snprintf(text, sizeof(text), "%03u-%03u", listFirst + 1, last + 1);
+  } else if (listMode == LIST_ENUM || listMode == LIST_FUNCTION) {
     snprintf(text, sizeof(text), "%u-%u OF %u", listFirst + 1, last + 1, listCount);
   } else {
     snprintf(text, sizeof(text), "%02u-%02u OF %u", listFirst, last, listCount);
@@ -833,9 +989,11 @@ void drawList() {
     }
     if (listMode == LIST_ENUM) {
       strlcpy(text, afp::kParams[listParam].values[at], sizeof(text));
+    } else if (listMode == LIST_FUNCTION) {
+      strlcpy(text, at == NAM_FUNCTION_PRESET_DOWN ? "PRESET -" : "PRESET +", sizeof(text));
     } else {
-      const char *name = itemState[k] == afp::SLOT_OK ? itemName[k] : itemState[k] == afp::SLOT_EMPTY ? "-" : "?";
-      snprintf(text, sizeof(text), listMode == LIST_CAB || listMode == LIST_NAM ? "%02u %s" : "%03u %s", at, name);
+      const char *name = !namesKnown ? "" : itemState[k] == afp::SLOT_OK ? itemName[k] : itemState[k] == afp::SLOT_EMPTY ? "-" : "?";
+      snprintf(text, sizeof(text), presets ? "%03u %s" : "%02u %s", presets ? at + 1 : at, name);
     }
     sendTextN("i%d", k, text);
     const uint8_t pic = at == listChosen ? PIC_GEN_AMP_LIST_SHEET_LIT : PIC_GEN_AMP_LIST_SHEET_NORMAL;
@@ -853,7 +1011,7 @@ void onLinkState(amp::LinkState) {
   if (screen == SCREEN_AMP) {
     chainPage = 0;
     refreshAmp();
-  } else if (screen != SCREEN_NONE && !amplifireSchemaMatches()) {
+  } else if (screen != SCREEN_NONE && !amplifireSchemaMatches() && !picking()) {
     backToAmp = true;
   }
 }
@@ -889,21 +1047,32 @@ void onAmpTouch(uint8_t id, bool pressed) {
   if (pressed) {
     return;
   }
+  if (id == AMP_BACK) {
+    if (picking()) {
+      endPick(false);
+    } else {
+      showPage(MENU_PAGE);
+    }
+    return;
+  }
   const uint16_t presets = amplifireClient().hasInfo() ? amplifireClient().info().presets : afp::kPresetCount;
   const int16_t preset = amplifirePreset();
-  switch (id) {
-  case AMP_PRESET_M:
-    amplifireLoad(preset > 0 ? preset - 1 : presets - 1, onLoaded, nullptr);
-    return;
-  case AMP_PRESET_P:
-    amplifireLoad(preset >= 0 && preset + 1 < presets ? preset + 1 : 0, onLoaded, nullptr);
-    return;
-  case AMP_PRESET_T:
-    openList(LIST_LOAD, AMP_PAGE, 0);
-    return;
-  case AMP_STORE:
-    openList(LIST_STORE, AMP_PAGE, 0);
-    return;
+  // A pick hides the preset row.
+  if (!picking()) {
+    switch (id) {
+    case AMP_PRESET_M:
+      amplifireLoad(preset > 0 ? preset - 1 : presets - 1, onLoaded, nullptr);
+      return;
+    case AMP_PRESET_P:
+      amplifireLoad(preset >= 0 && preset + 1 < presets ? preset + 1 : 0, onLoaded, nullptr);
+      return;
+    case AMP_PRESET_T:
+      openList(LIST_LOAD, AMP_PAGE, 0);
+      return;
+    case AMP_STORE:
+      openList(LIST_STORE, AMP_PAGE, 0);
+      return;
+    }
   }
   const bool toggle = id >= AMP_BK0 && id <= AMP_BK15;
   const bool chevron = id >= AMP_BC0 && id <= AMP_BC15;
@@ -918,6 +1087,18 @@ void onAmpTouch(uint8_t id, bool pressed) {
   }
   const int16_t block = slotBlock(slot);
   if (block < 0) {
+    return;
+  }
+  // A pick takes the block, or opens it to take one of its parameters.
+  if (pickMode == PICK_BLOCK) {
+    if (onParam[block] >= 0) {
+      *pickByte = block;
+      endPick(true);
+    }
+    return;
+  }
+  if (picking()) {
+    openParams(block);
     return;
   }
   // The body switches the block, the chevron opens it; a block without an
@@ -935,36 +1116,53 @@ void onAmpTouch(uint8_t id, bool pressed) {
 void onParamTouch(uint8_t id, bool pressed) {
   const bool fine = id == AMP_PARAM_FINE_M || id == AMP_PARAM_FINE_P;
   const bool large = id == AMP_PARAM_BIG_M || id == AMP_PARAM_BIG_P;
+  // Picking a parameter changes no value; a step being picked is no value.
   if (fine || large) {
-    if (!pressed || !valuesKnown || rowSel >= rowCount) {
+    if (!pressed || !valuesKnown || rowSel >= rowCount || pickMode == PICK_PARAM) {
       return;
     }
     const int dir = id == AMP_PARAM_FINE_P || id == AMP_PARAM_BIG_P ? 1 : -1;
     const uint16_t index = rows[rowSel];
-    changeSelected(stepped(index, valueOf(index), dir, large));
+    if (pickMode == PICK_STEP) {
+      changeStep(dir, large);
+    } else {
+      changeSelected(stepped(index, valueOf(index), dir, large));
+    }
     repeatTouch();
     return;
   }
   if (pressed) {
     return;
   }
+  // Picking a value, the selection stays on its parameter.
   switch (id) {
+  case AMP_PARAM_BACK:
+    if (pickingValue()) {
+      endPick(false);
+    } else {
+      showPage(AMP_PAGE);
+    }
+    return;
   case AMP_PARAM_UP_B:
     if (rowTop >= ROWS) {
       rowTop -= ROWS;
-      rowSel = rowTop;
+      if (!pickingValue()) {
+        rowSel = rowTop;
+      }
       dirty |= DRAW_PARAM;
     }
     return;
   case AMP_PARAM_DOWN_B:
     if (rowTop + ROWS < rowCount) {
       rowTop += ROWS;
-      rowSel = rowTop;
+      if (!pickingValue()) {
+        rowSel = rowTop;
+      }
       dirty |= DRAW_PARAM;
     }
     return;
   case AMP_PARAM_VAL_T: {
-    if (!valuesKnown || rowSel >= rowCount) {
+    if (!valuesKnown || rowSel >= rowCount || pickMode == PICK_PARAM || pickMode == PICK_STEP) {
       return;
     }
     const uint16_t index = rows[rowSel];
@@ -979,13 +1177,20 @@ void onParamTouch(uint8_t id, bool pressed) {
     return;
   }
   }
-  // A row: its name or its value, through the touch part of either.
+  // A row: its name or its value, through the touch part of either. A pick
+  // of a parameter takes it.
   for (uint8_t r = 0; r < ROWS; r++) {
     if (id == AMP_PARAM_N0_H + PART * r || id == AMP_PARAM_V0_H + PART * r) {
-      if (rowTop + r < rowCount) {
-        rowSel = rowTop + r;
-        dirty |= DRAW_PARAM;
+      if (rowTop + r >= rowCount || pickingValue()) {
+        return;
       }
+      rowSel = rowTop + r;
+      if (pickMode == PICK_PARAM) {
+        *pickIndex = rows[rowSel];
+        endPick(true);
+        return;
+      }
+      dirty |= DRAW_PARAM;
       return;
     }
   }
@@ -1007,7 +1212,11 @@ void onListTouch(uint8_t id, bool pressed) {
     return;
   }
   if (id == AMP_LIST_BACK) {
-    showPage(listFrom);
+    if (listMode == LIST_PRESET || listMode == LIST_FUNCTION) {
+      endPick(false);
+    } else {
+      showPage(listFrom);
+    }
     return;
   }
   for (uint8_t k = 0; k < ITEMS; k++) {
@@ -1023,7 +1232,7 @@ void onListTouch(uint8_t id, bool pressed) {
 void start() {
   if (!started) {
     started = true;
-    buildChain();
+    buildChain(false);
     amplifireListen(onLinkState, onPedalEvent, nullptr);
   }
 }
@@ -1031,8 +1240,16 @@ void start() {
 } // namespace
 
 // ---- from the dispatch and loop() ----------------------------------------------------------
+// The display's pages of the pedal; a pick lasts while one of them shows.
+static bool isAmplifirePage(uint8_t page) {
+  return page == AMP_PAGE || page == AMP_PARAM_PAGE || page == AMP_LIST_PAGE;
+}
+
 void processAmplifirePages() {
   start();
+  if (picking() && nextionPage != NO_PAGE && !isAmplifirePage(nextionPage)) {
+    clearPick();
+  }
   if (screen != SCREEN_NONE && nextionPage != pageOf(screen)) {
     // Another page shows: the link goes back to its quiet poll.
     screen = SCREEN_NONE;
@@ -1081,14 +1298,25 @@ void onAmplifirePageShown(uint8_t page, uint8_t previous) {
   switch (page) {
   case AMP_PAGE:
     screen = SCREEN_AMP;
+    if (chainSwitched != (pickMode == PICK_BLOCK)) {
+      buildChain(pickMode == PICK_BLOCK);
+      chainPage = 0;
+    }
     if (previous != AMP_PARAM_PAGE && previous != AMP_LIST_PAGE &&
         previous != KEYBD_A_PAGE && previous != CONFIRM_PAGE) {
       chainPage = 0;
+      // A pick opens on the page of what is chosen now.
+      for (uint8_t at = 0; at < chainCount && picking(); at++) {
+        if (chain[at] == pickedBlock()) {
+          chainPage = at / perPage();
+        }
+      }
     }
     refreshAmp();
     break;
+  // A pick needs no pedal: what it shows comes from the parameter table.
   case AMP_PARAM_PAGE:
-    if (!amplifireSchemaMatches()) {
+    if (!amplifireSchemaMatches() && !picking()) {
       showPage(AMP_PAGE);
       return;
     }
@@ -1096,7 +1324,7 @@ void onAmplifirePageShown(uint8_t page, uint8_t previous) {
     refreshParam();
     break;
   case AMP_LIST_PAGE:
-    if (!amplifireConnected()) {
+    if (!amplifireConnected() && !picking()) {
       showPage(AMP_PAGE);
       return;
     }
@@ -1137,5 +1365,51 @@ void onAmplifireText(uint8_t page, uint8_t id) {
   amplifireRequest(afp::OP_NAME_SET, name, sizeof(name), nullptr, nullptr);
   dirty |= DRAW_AMP;
 }
+
+// ---- picking for another page ------------------------------------------------------------------
+static void beginPick(PickMode mode, const char *caption, uint8_t returnPage, void (*onPicked)()) {
+  start();
+  pickMode = mode;
+  pickReturn = returnPage;
+  pickDone = onPicked;
+  strlcpy(pickCaption, caption, sizeof(pickCaption));
+}
+
+void pickAmpPreset(uint8_t *preset, uint8_t returnPage, void (*onPicked)()) {
+  beginPick(PICK_PRESET, "", returnPage, onPicked);
+  pickByte = preset;
+  openList(LIST_PRESET, returnPage, 0);
+}
+
+void pickAmpBlock(uint8_t *block, uint8_t returnPage, void (*onPicked)()) {
+  beginPick(PICK_BLOCK, "", returnPage, onPicked);
+  pickByte = block;
+  showPage(AMP_PAGE);
+}
+
+void pickAmpParam(uint16_t *index, uint8_t returnPage, void (*onPicked)()) {
+  beginPick(PICK_PARAM, "PICK", returnPage, onPicked);
+  pickIndex = index;
+  showPage(AMP_PAGE);
+}
+
+void pickAmpFunction(uint8_t *function, uint8_t returnPage, void (*onPicked)()) {
+  beginPick(PICK_FUNCTION, "", returnPage, onPicked);
+  pickByte = function;
+  openList(LIST_FUNCTION, returnPage, 0);
+}
+
+void editAmpValue(uint16_t index, int16_t *value, bool step, const char *caption, uint8_t returnPage,
+                  void (*onChanged)()) {
+  if (index >= afp::kParamCount) {
+    return;
+  }
+  beginPick(step ? PICK_STEP : PICK_VALUE, caption, returnPage, onChanged);
+  pickParam = index;
+  pickValue = value;
+  openParams(afp::kBlocks[afp::kParams[index].block].of);
+}
+
+bool isAmplifirePickPage(uint8_t page) { return picking() && isAmplifirePage(page); }
 
 #endif // AMPLIFIRE_LINK

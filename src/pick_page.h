@@ -14,3 +14,6 @@ void openPick(bool rack, uint8_t *choice, uint8_t returnPage,
               void (*onPicked)());
 void showPickPage();
 void onPickTouch(uint8_t id, bool pressed);
+// The page picks for another one: pick, or a NAMplifire page while it picks
+// (amplifire_pages.h). The editing that opened it goes on over it.
+bool isPickingPage(uint8_t page);
