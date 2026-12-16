@@ -42,6 +42,15 @@ static uint16_t param(const char *id) {
   exit(2);
 }
 
+// Stored messages use stable IDs, but wire requests use the active schema's indices.
+static std::string namSet(const char *id, int value) {
+  return "SET " + std::to_string(param(id)) + " " + std::to_string(value);
+}
+
+static std::string namGet(const char *id) {
+  return "GETN " + std::to_string(param(id)) + " 1";
+}
+
 static uint8_t block(const char *id) {
   for (uint8_t i = 0; i < afp::kBlockCount; i++) {
     if (!strcmp(afp::kBlocks[i].id, id)) {
@@ -432,26 +441,26 @@ SCENARIO("nam: NAM messages go out over the link as the contract packs them") {
   CHECK_EQ(p.namSent(), "LOAD 12");
   p.namReply(0);
   p.press(2);
-  CHECK_EQ(p.namSent(), "SET 259 1");
+  CHECK_EQ(p.namSent(), namSet("delay.on", 1));
   p.namReplyValues({1});
   // A toggle reads the value first, then sets it.
   p.press(3);
-  CHECK_EQ(p.namSent(), "GETN 265 1");
+  CHECK_EQ(p.namSent(), namGet("delay.mix"));
   p.namReplyValues({20});
-  CHECK_EQ(p.namSent(), "SET 265 45");
+  CHECK_EQ(p.namSent(), namSet("delay.mix", 45));
   p.namReplyValues({45});
   p.press(3);
-  CHECK_EQ(p.namSent(), "SET 265 20");
+  CHECK_EQ(p.namSent(), namSet("delay.mix", 20));
   p.namReplyValues({20});
   // An enumeration goes round.
   p.press(4);
-  CHECK_EQ(p.namSent(), "GETN 260 1");
+  CHECK_EQ(p.namSent(), namGet("delay.mode"));
   p.namReplyValues({0});
-  CHECK_EQ(p.namSent(), "SET 260 6");
+  CHECK_EQ(p.namSent(), namSet("delay.mode", 6));
   p.namReplyValues({6});
   // A value is held to its range; the release toggles the block it knows.
   p.press(5);
-  CHECK_EQ(p.namSent(), "SET 261 4000, SET 259 0");
+  CHECK_EQ(p.namSent(), namSet("delay.time", 4000) + ", " + namSet("delay.on", 0));
   p.namReplyValues({4000});
   p.namReplyValues({0});
   // The preset after the one loaded, passing an empty slot.
@@ -485,7 +494,9 @@ SCENARIO("nam: the NAMplifire view follows the pedal: blocks lit, its preset, na
   nam.empty.insert(12);
   p.namLink(true, 11);
   std::string sent = serve(p, nam);
-  CHECK_EQ(sent, "GETN 27 1, GETN 65 1, GETN 259 1, GETN 289 1, GETN 531 1, LIST 8 4");
+  const std::string presetReads = namGet("comp.on") + ", " + namGet("drive.on") +
+                                  ", " + namGet("delay.on") + ", " + namGet("reverb.on");
+  CHECK_EQ(sent, presetReads + ", " + namGet("tuner.on") + ", LIST 8 4");
   CHECK_EQ(p.display.text("viewT"), "NAMPLIFIRE");
   CHECK_EQ(p.display.text("learnT"), "012 Clean \"Q\"");
   CHECK_EQ(p.display.attr("fs0.picc"), DARK);
@@ -501,19 +512,19 @@ SCENARIO("nam: the NAMplifire view follows the pedal: blocks lit, its preset, na
   CHECK_EQ(p.namSent(), "");
   // By foot: the delay off, at once.
   p.press(6);
-  CHECK_EQ(p.namSent(), "SET 259 0");
+  CHECK_EQ(p.namSent(), namSet("delay.on", 0));
   CHECK_EQ(p.display.attr("fs5.picc"), DARK);
-  CHECK_EQ(serve(p, nam), "SET 259 0");
+  CHECK_EQ(serve(p, nam), namSet("delay.on", 0));
   // Momentary: off while held, on again at the release.
   p.down(5);
   p.run(200);
-  CHECK_EQ(p.namSent(), "SET 27 0");
+  CHECK_EQ(p.namSent(), namSet("comp.on", 0));
   CHECK_EQ(p.display.attr("fs4.picc"), DARK);
   CHECK_EQ(p.display.attr("fs2.picc"), DARK);
   serve(p, nam);
   p.up(5);
   p.run(100);
-  CHECK_EQ(p.namSent(), "SET 27 1");
+  CHECK_EQ(p.namSent(), namSet("comp.on", 1));
   CHECK_EQ(p.display.attr("fs4.picc"), LIT);
   serve(p, nam);
   // Preset + passes the empty slot 12, and the line follows.
@@ -525,7 +536,7 @@ SCENARIO("nam: the NAMplifire view follows the pedal: blocks lit, its preset, na
   // the tuner (a setting) is not.
   p.namEvent(2, 0, 8);
   sent = serve(p, nam);
-  CHECK_EQ(sent, "GETN 27 1, GETN 65 1, GETN 259 1, GETN 289 1");
+  CHECK_EQ(sent, presetReads);
   CHECK_EQ(p.display.text("learnT"), "009 Rhythm");
   CHECK_EQ(p.display.attr("fs7.picc"), LIT);
   // Preset + twice, the second press before the first load has answered:
@@ -588,7 +599,9 @@ SCENARIO("nam: learn assigns a block, a preset, and a value as a new preset") {
   // Every value is read now.
   std::string sent = serve(p, nam);
   CHECK(sent.find("GETN 0 29, GETN 29 29") == 0);
-  CHECK(sent.find("GETN 522 13") != std::string::npos);
+  const int last = (afp::kParamCount - 1) / 29 * 29;
+  CHECK(sent.find("GETN " + std::to_string(last) + " " +
+                  std::to_string(afp::kParamCount - last)) != std::string::npos);
   // A press while nothing is learned is learn's.
   p.mark();
   p.press(3);
@@ -608,7 +621,7 @@ SCENARIO("nam: learn assigns a block, a preset, and a value as a new preset") {
   CHECK_EQ(p.display.attr("fs7.picc"), LIT);
   // Learn is over: a press is the slot's again.
   p.press(8);
-  CHECK_EQ(serve(p, nam), "SET 259 0");
+  CHECK_EQ(serve(p, nam), namSet("delay.on", 0));
   // After 3 s the line has the pedal's preset again.
   p.run(3100);
   CHECK_EQ(p.namLearnLine(), "001");
@@ -650,9 +663,9 @@ SCENARIO("nam: learn assigns a block, a preset, and a value as a new preset") {
   CHECK_EQ(p.display.text("fs3"), "DELA WET");
   // Pressed, it toggles between the two.
   p.press(4);
-  CHECK_EQ(serve(p, nam), "SET 265 30");
+  CHECK_EQ(serve(p, nam), namSet("delay.mix", 30));
   p.press(4);
-  CHECK_EQ(serve(p, nam), "SET 265 55");
+  CHECK_EQ(serve(p, nam), namSet("delay.mix", 55));
   CHECK_EQ(p.state().hasActivePreset, 0);
 
   // A value whose value before is not known: the preset sets it.
