@@ -90,7 +90,7 @@ public:
   // answers a command it can't do with Nextion's error code (bkcmd 2): 03
   // for a page, 1A for a component. Such commands are then not errors of
   // the scenario.
-  uint8_t pageCount = 21;
+  uint8_t pageCount = 25;
   std::vector<std::pair<uint8_t, std::string>> missing;
   bool olderProject = false;
   // With bkcmd 0 it answers nothing to a command it can't do.

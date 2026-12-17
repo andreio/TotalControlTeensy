@@ -5,6 +5,7 @@
 // serve() below answers it as a NAMplifire would.
 
 #include "fixtures.h"
+#include "nam_actions.h"
 #include <amplifire_params.h>
 #include <cstdio>
 #include <cstring>
@@ -29,8 +30,9 @@ static const std::string DARK = pic(PIC_GEN_PERF_USER_SHEET_NORMAL);
 static const std::string LIT = pic(PIC_GEN_PERF_USER_SHEET_LIT);
 
 // The NAMplifire view as it starts: Preset -, Preset +, then the blocks
-// Comp (2), Drive (5), Mod (18), Delay (27), Reverb (28) and Tuner (43).
-static const char *const DEFAULT_NAM_VIEW = "08 00 08 01 06 02 06 05 06 12 06 1B 06 1C 06 2B";
+// Comp (3), Drive (6), Mod (19), Delay (28), Reverb (29) and Tuner (44), as
+// the NAMplifire's table 1.5 numbers them (the Drop is block 0).
+static const char *const DEFAULT_NAM_VIEW = "08 00 08 01 06 03 06 06 06 13 06 1C 06 1D 06 2C";
 
 static uint16_t param(const char *id) {
   for (uint16_t i = 0; i < afp::kParamCount; i++) {
@@ -194,7 +196,7 @@ SCENARIO("nam: a pedal with three views (TVW1) keeps them and gets the NAMplifir
   p.fram()[layout::VIEWS + 46] = LINK_FUNCTION;
   p.fram()[layout::VIEWS + 47] = FUNCTION_TAP;
   p.boot();
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW2");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
   CHECK_EQ(viewBytes(p, 0), "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
   CHECK_EQ(viewBytes(p, 1), "42 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
   CHECK_EQ(viewBytes(p, 2), "00 00 00 00 00 00 00 00 00 00 00 00 00 00 05 03");
@@ -205,15 +207,40 @@ SCENARIO("nam: a pedal with three views (TVW1) keeps them and gets the NAMplifir
   CHECK_EQ(hex(p.sysexOut()[0]), "17 07 03 " + std::string(DEFAULT_NAM_VIEW));
   // Read again as it is now: the same.
   p.powerCycle();
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW2");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
   CHECK_EQ(viewBytes(p, 1), "42 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
+  CHECK_EQ(viewBytes(p, 3), DEFAULT_NAM_VIEW);
+}
+
+SCENARIO("nam: views of firmware 1.4 (TVW2) keep their slots, NAMplifire blocks numbered as table 1.5") {
+  Pedal p;
+  p.factory();
+  // As firmware 1.4 left them: the NAMplifire's blocks numbered as its table
+  // 1.4 did, without the Drop in front (delay 27; the NAMplifire view as it
+  // started then: comp 2, drive 5, mod 18, delay 27, reverb 28, tuner 43).
+  memcpy(p.fram() + layout::VIEWS_FORMAT, "TVW2", 4);
+  memset(p.fram() + layout::VIEWS, 0, 64);
+  const uint8_t view1[] = {LINK_NAM_BLOCK | LINK_MOMENTARY, 27, LINK_NAM_PRESET, 5,
+                           LINK_LOOP, 3, LINK_NAM_FUNCTION, 1};
+  const uint8_t namView[] = {8, 0, 8, 1, 6, 2, 6, 5, 6, 18, 6, 27, 6, 28, 6, 43};
+  memcpy(p.fram() + layout::VIEWS, view1, sizeof(view1));
+  memcpy(p.fram() + layout::VIEWS + 48, namView, sizeof(namView));
+  p.boot();
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
+  const std::string renumbered = hex({(uint8_t)(LINK_NAM_BLOCK | LINK_MOMENTARY), block("delay")}) +
+                                 " 07 05 01 03 08 01 00 00 00 00 00 00 00 00";
+  CHECK_EQ(viewBytes(p, 0), renumbered);
+  CHECK_EQ(viewBytes(p, 3), DEFAULT_NAM_VIEW);
+  // Once: read again, they stay.
+  p.powerCycle();
+  CHECK_EQ(viewBytes(p, 0), renumbered);
   CHECK_EQ(viewBytes(p, 3), DEFAULT_NAM_VIEW);
 }
 
 SCENARIO("nam: a blank pedal and a factory reset start the NAMplifire view as it starts") {
   Pedal p;
   p.boot();
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW2");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
   CHECK_EQ(viewBytes(p, 3), DEFAULT_NAM_VIEW);
   p.sysex(SEND_VIEW_STATE, {3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
   CHECK_EQ(viewBytes(p, 3), "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
@@ -242,16 +269,18 @@ SCENARIO("nam: SysEx reads and writes view 3, and NAM links in any view") {
                             LINK_NAM_BLOCK, block("drive_klon"),
                             LINK_NAM_BLOCK, afp::kBlockCount,
                             LINK_NAM_PRESET | LINK_MOMENTARY, 5,
-                            LINK_NAM_FUNCTION, 2,
+                            LINK_NAM_FUNCTION, NAM_FUNCTION_COUNT,
                             LINK_PRESET, 3});
+  const std::string delay = hex({(uint8_t)(LINK_NAM_BLOCK | LINK_MOMENTARY), block("delay")});
   CHECK_EQ(hex(p.sysexOut()[0]),
-           "17 07 03 46 1B 07 7F 08 01 00 00 00 00 07 05 00 00 03 03");
-  CHECK_EQ(viewBytes(p, 3), "46 1B 07 7F 08 01 00 00 00 00 07 05 00 00 03 03");
+           "17 07 03 " + delay + " 07 7F 08 01 00 00 00 00 07 05 00 00 03 03");
+  CHECK_EQ(viewBytes(p, 3), delay + " 07 7F 08 01 00 00 00 00 07 05 00 00 03 03");
   // View 1 takes them too.
   p.mark();
   p.sysex(SEND_VIEW_STATE, {0, LINK_NAM_PRESET, 4, LINK_NAM_BLOCK, block("tuner"),
                             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
-  CHECK_EQ(viewBytes(p, 0), "07 04 06 2B 00 00 00 00 00 00 00 00 00 00 00 00");
+  CHECK_EQ(viewBytes(p, 0), "07 04 " + hex({LINK_NAM_BLOCK, block("tuner")}) +
+                                " 00 00 00 00 00 00 00 00 00 00 00 00");
   // There is no view 4.
   p.mark();
   p.sysex(REQUEST_VIEW_STATE, {4});
@@ -380,7 +409,7 @@ static std::string storedFlow(Pedal &p) {
   return hex(std::vector<uint8_t>(flow, flow + 1 + flow[0]));
 }
 
-SCENARIO("nam: the flow editor: VIEW 3 again makes its block the NAMplifire view") {
+SCENARIO("nam: the flow editor: VIEW 3 again makes its block the NAMplifire view, again the Looper view") {
   Pedal p;
   p.boot();
   p.pressPair(7, 8, 1100);
@@ -392,6 +421,10 @@ SCENARIO("nam: the flow editor: VIEW 3 again makes its block the NAMplifire view
   p.press(6);
   CHECK_EQ(flowBlocks(p), "PRESETS NAM VIEW []");
   CHECK_EQ(storedFlow(p), "02 00 06");
+  CHECK_EQ(p.display.text("hint"), "VIEW 3 AGAIN: LOOPER");
+  p.press(6);
+  CHECK_EQ(flowBlocks(p), "PRESETS LOOPER []");
+  CHECK_EQ(storedFlow(p), "02 00 07");
   CHECK_EQ(p.display.text("hint"), "VIEW 3 AGAIN: VIEW 3");
   p.press(6);
   CHECK_EQ(storedFlow(p), "02 00 05");
@@ -575,10 +608,10 @@ SCENARIO("nam: a NAMplifire preset in View 1: its number, its name, lit while it
   CHECK_EQ(p.display.attr("fs0.picc"), DARK);
   // Loaded: lit, and the gate's "on" is read again for the new preset.
   p.press(1);
-  CHECK_EQ(serve(p, nam), "LOAD 4, GETN 0 1");
+  CHECK_EQ(serve(p, nam), "LOAD 4, " + namGet("gate.on"));
   CHECK_EQ(p.display.attr("fs0.picc"), LIT);
   p.press(2);
-  CHECK_EQ(serve(p, nam), "SET 0 1");
+  CHECK_EQ(serve(p, nam), namSet("gate.on", 1));
   CHECK_EQ(p.display.attr("fs1.picc"), LIT);
 }
 
@@ -615,7 +648,7 @@ SCENARIO("nam: learn assigns a block, a preset, and a value as a new preset") {
   CHECK_EQ(p.display.text("learnT"), "DELAY ON: PRESS A SWITCH");
   p.press(8);
   CHECK_EQ(p.namSent(), "");
-  CHECK_EQ(slotBytes(p, 3, 7), "06 1B");
+  CHECK_EQ(slotBytes(p, 3, 7), hex({LINK_NAM_BLOCK, block("delay")}));
   CHECK_EQ(p.namLearnLine(), "SW 8: DELAY");
   CHECK_EQ(p.display.text("fs7"), blockLabel("delay"));
   CHECK_EQ(p.display.attr("fs7.picc"), LIT);

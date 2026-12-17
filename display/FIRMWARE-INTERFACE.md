@@ -2,7 +2,7 @@
 
 For whoever writes the controller firmware. Display: NX4827P043_011, 480 × 272, direction 0, iso-8859-1. Serial at 921600 baud; the startup script sets the baud. Every command and every message ends in `FF FF FF`.
 
-The display has 24 pages. Page 0 (`main`) keeps the ids of the original firmware and adds Quick Save (`save`, id 16); what it shows follows "Presets and the rack" below. Pages 1–11 are setup pages and a confirmation page. Page 12 is the keyboard: Nextion's stock keyboard, its code and ids kept, in the look of the other pages. Pages 13–17 came with firmware 1.2: two performance pages (`perfLoops`, `perfRack`), the list of message types (`types`), a picker for rack presets and presets (`pick`) and the TAE settings (`tae`). Pages 18 and 19 came with the second round of 1.2 (links, user views, foot pairs): the performance page of a user view (`perfUser`) and the page that sets a link or a slot of a view (`assign`). Page 20 (`flow`) is the editor of the view flow, the order in which 7 + 8 steps through the views. Pages 21–23 (`amp`, `ampParam`, `ampList`) edit an AmpliFIRE on Total Control's USB host port, from the AMPLIFIRE tile of `menu` (firmware with `AMPLIFIRE_LINK`, `docs/AMPLIFIRE-LINK.md`). Since revision 7 the four pages a player looks at while playing (`main`, `perfLoops`, `perfRack`, `perfUser`) are made to be read from the floor: the eight switch tiles take nearly the whole screen, and each name is drawn in the largest of eight fonts in which it fits (see "Fitted fonts"). What these rounds changed on the older pages is listed under "Which firmware works with this display".
+The display has 25 pages. Page 0 (`main`) keeps the ids of the original firmware and adds Quick Save (`save`, id 16); what it shows follows "Presets and the rack" below. Pages 1–11 are setup pages and a confirmation page. Page 12 is the keyboard: Nextion's stock keyboard, its code and ids kept, in the look of the other pages. Pages 13–17 came with firmware 1.2: two performance pages (`perfLoops`, `perfRack`), the list of message types (`types`), a picker for rack presets and presets (`pick`) and the TAE settings (`tae`). Pages 18 and 19 came with the second round of 1.2 (links, user views, foot pairs): the performance page of a user view (`perfUser`) and the page that sets a link or a slot of a view (`assign`). Page 20 (`flow`) is the editor of the view flow, the order in which 7 + 8 steps through the views. Pages 21–23 (`amp`, `ampParam`, `ampList`) edit an AmpliFIRE on Total Control's USB host port, from the AMPLIFIRE tile of `menu` (firmware with `AMPLIFIRE_LINK`, `docs/AMPLIFIRE-LINK.md`). Page 24 (`perfLooper`, firmware 1.5) is the Looper view: the NAMplifire's looper from the footswitches. Since revision 7 the pages a player looks at while playing (`main`, `perfLoops`, `perfRack`, `perfUser`, and since 1.5 `perfLooper`) are made to be read from the floor: the eight switch tiles take nearly the whole screen, and each name is drawn in the largest of eight fonts in which it fits (see "Fitted fonts"). What these rounds changed on the older pages is listed under "Which firmware works with this display".
 
 ## Rules that hold on every page
 
@@ -15,7 +15,7 @@ The display has 24 pages. Page 0 (`main`) keeps the ids of the original firmware
 
   **The firmware fills a page when it receives this message.** A page that has just loaded shows only its design texts, except for the global components listed below.
 - **Touch reports.** These are Nextion's standard `65 <page> <component id> <event> FF FF FF`, with event `01` = press and `00` = release. The tables say which events each component sends. A touch carries no page context of its own, so the firmware must check the page id before acting on any touch.
-- **Navigation.** The display does all page changes listed under "Navigation" by itself. The firmware opens and closes `confirm`, and since 1.2 it opens the pages that depend on what it knows: `perfLoops`, `perfRack` and `perfUser` (the next view of the flow: `viewT`, `perfU`, a 7 + 8 tap), `types`, `pick` and `loops` from `message`, `tae` from `midi`, `assign` from `preset` and `perfUser`, `pick` from `assign`. Those buttons only report their touch. Page `flow` is opened by either side: by the firmware (7 + 8 held; a touch on `viewT` or `perfU` when the flow has one block) and by the display itself (VIEW FLOW on `menu`); only the firmware closes it.
+- **Navigation.** The display does all page changes listed under "Navigation" by itself. The firmware opens and closes `confirm`, and since 1.2 it opens the pages that depend on what it knows: `perfLoops`, `perfRack`, `perfUser` and (1.5) `perfLooper` (the next view of the flow: `viewT`, `perfU`, `stateT`, a 7 + 8 tap), `types`, `pick` and `loops` from `message`, `tae` from `midi`, `assign` from `preset` and `perfUser`, `pick` from `assign`. Those buttons only report their touch. Page `flow` is opened by either side: by the firmware (7 + 8 held; a touch on `viewT` or `perfU` when the flow has one block) and by the display itself (VIEW FLOW on `menu`); only the firmware closes it.
 - **Live components never overlap.** The display redraws only the component a command changes, so a text over a picture that changes would be wiped. Where a button has a live label (the option button and LOOPS / PICK on `message`), the label is a component beside the button's own, and the two tile the button.
 - **Text.**
   - All live texts use ASCII fonts (0x20–0x7E), so do not send `·`, `—` or accented characters.
@@ -39,7 +39,7 @@ The display has 24 pages. Page 0 (`main`) keeps the ids of the original firmware
   3. sends `00 00 00 FF FF FF 88 FF FF FF`;
   4. shows page 0, which then sends `66 00 FF FF FF`.
 - **Return page for `loops`.** `sys0` (a global int) holds the page that `loops` returns to: 4 when it was opened from `message`, 6 when it was opened from `rack`. The firmware can read it with `get sys0`, but it also knows from the previous `66`. Since 1.2 the firmware opens `loops` from `message` itself and must send `sys0=4` before `page loops`.
-- **Return page for `menu`.** `sys1` (a global int) holds the performance page shown last: `main` sets it to 0, `perfLoops` to 13, `perfRack` to 14, `perfUser` to 18, each when it loads. Back on `menu` runs `page sys1`, and so does **home on every setup page** since revision 5 (it ran `page main`, which showed `main` for an instant when the footswitches were in another view). After home the firmware therefore receives `66 <the view's page>` (`00`, `0D`, `0E` or `12`), not always `66 00`: whatever it does when `main` appears after a setup page it has to do for the other three as well. Only home on `assign` is different: it reports its touch and changes no page.
+- **Return page for `menu`.** `sys1` (a global int) holds the performance page shown last: `main` sets it to 0, `perfLoops` to 13, `perfRack` to 14, `perfUser` to 18, `perfLooper` to 24 (since 1.5), each when it loads. Back on `menu` runs `page sys1`, and so does **home on every setup page** since revision 5 (it ran `page main`, which showed `main` for an instant when the footswitches were in another view). After home the firmware therefore receives `66 <the view's page>` (`00`, `0D`, `0E`, `12` or `18`), not always `66 00`: whatever it does when `main` appears after a setup page it has to do for the other view pages as well. Only home on `assign` is different: it reports its touch and changes no page.
 - **Return page for `pick`.** `sys2` (a global int) holds the page that back on `pick` returns to. **The firmware sends it before every `page pick`** (`page 16`): `sys2=4` from `message`, `sys2=19` from `assign`. The startup script starts it at 4, so a firmware that never sends it still comes back to `message`, as before.
 - **Hiding.** `vis NAME,0` hides a component and `vis NAME,1` shows it again; both last until the page is loaded again. A page that has just loaded shows everything, **except `assign`, `message`, `flow`, `perfUser` and the NAMplifire pages (21–23)**: their preinitialize code hides every part that can be hidden and blanks the sample values, so that nothing shows that doesn't apply before the firmware has filled the page. After each load of those pages the firmware sends `vis NAME,1` or `vis NAME,0` for every hideable part (the lists are with the pages). On `perfUser` that is only LEARN and its line (`learnB`, `learnT`), which show on the NAMplifire view alone. Where the tables say a component can be hidden, the page's background has nothing drawn in its place, so nothing of it stays on the screen.
 
@@ -71,10 +71,11 @@ The display has 24 pages. Page 0 (`main`) keeps the ids of the original firmware
 | amp | 21 | 59 | 60 |
 | ampParam | 22 | 61 | 62 |
 | ampList | 23 | 63 | 64 |
+| perfLooper | 24 | 71 | 72 |
 
 The keyboard switches its own pictures; the firmware never sends 38 or 39.
 
-Twenty-three more pictures are not sheets of a page:
+Twenty-nine more pictures are not sheets of a page:
 
 | id | constant | what |
 |---|---|---|
@@ -101,8 +102,16 @@ Twenty-three more pictures are not sheets of a page:
 | 68 | `PIC_PERFUSER_NAM` | page `perfUser`: the normal sheet with LEARN (dark) and its line in the place of `bankT` and `loopsT`. `learnB` and `learnT` show it; send it as `learnB.picc=68` while not learning |
 | 69 | `PIC_PERFUSER_NAM_LIT` | the same with LEARN lit (an orange frame around a deep orange body, as EDIT): `learnB.picc=69` while learning |
 | 70 | `PIC_MESSAGE_NAM` | page `message`: its background with three tiles in the place of the steppers, the parameter, value A and value B of a NAM message. `namP`, `namA` and `namB` show it. The firmware never sends this number |
+| 73 | `PIC_GEN_PERF_LOOPER_POS_BAR_NORMAL` | page `perfLooper`: the position bar empty (`posBar.bpic`, 136 × 38). The firmware never sends this number |
+| 74 | `PIC_GEN_PERF_LOOPER_POS_BAR_ON` | the same, full (`posBar.ppic`): the bar shows it up to `posBar.val` per cent |
+| 75 | `PIC_LOOPER_RED` | page `perfLooper`: its normal sheet with every tile red (a red frame around a red body), as the NAMplifire's LOOP light while recording and its UNDO light once undone. Send it as `fs4.picc=75`, `fs7.picc=75` |
+| 76 | `PIC_LOOPER_YELLOW` | the same, yellow: LOOP playing, UNDO with an undo offered |
+| 77 | `PIC_LOOPER_DUB` | the same, red and yellow (red above the line from the tile's bottom left corner to its top right one, yellow below): LOOP overdubbing, or on a provisional press |
+| 78 | `PIC_LOOPER_STOP` | the same, the dark tile in a yellow frame: LOOP stopped |
 
 65–67 and the sheets of pages 21–23 (59–64) are made by `tools/nextion-hmi/dev/pedal-1.3/amplifire.ts`, which also drew the sheets of `menu` (0, 1) again for its eighth tile; it can be run again on its own result (`node driver.mjs amplifire.ts IN.HMI OUT_DIR` in that folder) and changes nothing then. 34 and 35 are drawn from the sheets of their pages by the build script, not by the Display pane: when the loop tiles of `loops` or the bottom row of `message` are moved or restyled, they have to be made again. 36 and 37 are drawn by the keyboard's script (see "Page 12 `keybdA`"), which then draws the keyboard's sheets over them. 44–52 and 57 are drawn over the sheets of `main`, `perfUser`, `assign` and `flow` by `tools/nextion-hmi/dev/pedal-1.2/views.ts`, which also draws 53, 54 and 58 and then the sheets of `flow` and `perfLoops` over them (as the keyboard's script does for its page), which can be run again on its own result: after the preset tiles of `main`, the tiles of `perfUser`, or the type buttons, PICK or MOMENTARY of `assign` are moved or restyled, or after a change of the theme, run it again (`node driver.mjs views.ts IN.HMI OUT_DIR` in that folder). It keeps every id and sends a picture only when its pixels changed.
+
+71–78 are made by `tools/nextion-hmi/dev/pedal-1.5/looper.ts` (73 and 74 are the position bar's own pictures, a meter block of the Display pane); it can be run again on its own result (`node driver.mjs looper.ts IN.HMI OUT_DIR` in that folder, `WEB_EDITOR` naming the web editor whose Display pane it bundles) and changes nothing then. The red and yellow bodies are the theme's danger and warning colours part of the way from the page's ground (60 % and 50 %), not the outline toggle's own deep shade, which was too dark to tell red from yellow from standing height; the cream names keep a contrast of about 6 on red and 4 on yellow.
 
 68–70 are drawn by `tools/nextion-hmi/dev/pedal-1.4/nam.ts`, which also draws 52 and the sheets of `assign` (42, 43) and `types` (28, 29) again; it can be run again on its own result (`node driver.mjs nam.ts IN.HMI OUT_DIR` in that folder). LEARN, its line and the three NAM tiles are not blocks of the Display pane: they lie over other parts (`bankT`, `loopsT`, the steppers), so they show pictures of their own rather than the page's sheets.
 
@@ -138,7 +147,7 @@ Text colours (RGB565) that the firmware may set with `.pco`:
 
 ### Fitted fonts
 
-On the four view pages a tile's text is not in one fixed font any more. The project holds a family of eight fonts, DIN Condensed Bold from 24 to 108 pixels, and **the firmware picks, per tile and per text, the largest of them in which that text fits the tile**: it sends `NAME.font=<id>` before the text whenever the font differs from the one the tile has. `L1` fills its tile; `HUMBUCKR` is as large as eight letters can be.
+On the view pages a tile's text is not in one fixed font any more. The project holds a family of eight fonts, DIN Condensed Bold from 24 to 108 pixels, and **the firmware picks, per tile and per text, the largest of them in which that text fits the tile**: it sends `NAME.font=<id>` before the text whenever the font differs from the one the tile has. `L1` fills its tile; `HUMBUCKR` is as large as eight letters can be.
 
 | font | id | height | capitals | `L1` | `LEAD` | `DRIVE` | `CRUNCH 2` | `HUMBUCKR` | `DOWNTOWN` | eight W |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -164,12 +173,14 @@ On the four view pages a tile's text is not in one fixed font any more. The proj
 | `FIT_RACK_TILE` | 106 | 109 | `perfRack` `fs0`–`fs7` | as `FIT_LOOPS_TILE`; `012` dinc80 |
 | `FIT_VIEW_TILE` | 106 | 109 | `perfUser` `fs0`–`fs7`, one line | as `FIT_LOOPS_TILE` |
 | `FIT_VIEW_LINE_H` | (106) | 54 | `perfUser` `fs0`–`fs7`, each of two lines | `SAVE` over `B04 A`: dinc54 |
+| (the same two) | | | `perfLooper` `fs0`–`fs7` (since 1.5): its tiles are `perfUser`'s size and also hold two lines | `LOOP`, `STOP`, `UNDO` dinc66, `CLEAR` dinc54, `RESTART` over `+DUB` dinc37 |
+| (its own) | 156 | 37 | `perfLooper` `stateT` (160 × 38): the largest fitted font no taller than 37 | `PLAY`, `PLAY FULL` dinc37, `NO NAMPLIFIRE` dinc31 |
 
 - **The rule:** a text fits a font when the font's height is not more than the box's H and the sum of its characters' widths is not more than the box's W. Take the largest font that fits; if none does, the smallest (dinc24: only a text wider than eight W can't fit it).
 - **What the boxes allow for.** W is the tile's 120 px less, on each side, its margin (2), the widest frame there is (4, a rack preset that is on) and a pixel of air. H is the tile less margin and frame; a font's own line has the air: its capitals stand in the middle of the line and take five eighths of it (the fourth column of the table), with room for the descenders of g, j, p, q and y under them. Only `|` is cut by a row or two; the pedal's keyboard has no such key.
 - **Two lines** (`perfUser`): one font for the whole text, the largest in which each line fits `FIT_VIEW_TILE_W` × `FIT_VIEW_LINE_H`. The display places the two lines as one block in the middle of the tile and starts both at the block's left edge: the shorter line is not centred under the longer one (`SAVE` stands 4 px left of the middle over `B04 A`). To centre it, the firmware can put spaces in front of the shorter line: the table has the width of a space.
-- **The font a tile has before the firmware sent one** is its design font: dinc54 on `main` `loop%d`, dinc31 on `pInf1`, dinc44 on `perfLoops` `fs%d` and `fs7s2`, dinc80 on `perfRack` `fs%d`, dinc66 on `perfUser` `fs%d`. The tiles are global: after that a tile keeps the font it was sent, also across page changes, until the display is powered off.
-- Texts outside these boxes keep their fixed fonts: the loops of `main` (`r0`–`r8`, din20 in 96 px), the strips of the view pages, and every setup page (the name fields of `preset` and `loopNames`, `pick` and the bank name of the setup pages are din24 or din28, in which 8 capitals fit their places).
+- **The font a tile has before the firmware sent one** is its design font: dinc54 on `main` `loop%d`, dinc31 on `pInf1`, dinc44 on `perfLoops` `fs%d` and `fs7s2`, dinc80 on `perfRack` `fs%d`, dinc66 on `perfUser` `fs%d`, dinc44 on `perfLooper` `fs%d` and dinc37 on its `stateT` (both local: the page loads with them). The other tiles are global: after that a tile keeps the font it was sent, also across page changes, until the display is powered off.
+- Texts outside these boxes keep their fixed fonts: the loops of `main` (`r0`–`r8`, din20 in 96 px), the strips of the view pages (but `perfLooper`'s `stateT`; its `timeT` keeps dinc31, in which `9:59.9 / 9:59.9` is 131 px of its 132), and every setup page (the name fields of `preset` and `loopNames`, `pick` and the bank name of the setup pages are din24 or din28, in which 8 capitals fit their places).
 
 **Proved in the editor's simulator, with the real fonts** (`.font` set at run time, then the text, as the firmware does):
 
@@ -282,7 +293,7 @@ A message is 17 bytes, as before. `omni` is the option byte of the new types; un
 | PC_SCROLL | 10 | | low PC | | ch | 0 Up, 1 Down | high PC |
 | CC_SCROLL | 11 | CC# | low value | step 1–64 | ch | 0 Up, 1 Down | high value |
 | TAE | 12 | function 0–7 | | RIG 1–10 (function 0) | | 0 Off, 1 On, 2 Toggle (functions 1–7) | |
-| MODE | 13 | | | | | 0 Presets, 1 Loops, 2 Rack, 3–5 View 1–3 (second round). The player reads it as `VIEW`: the tile on `types`, and the firmware's texts |
+| MODE | 13 | | | | | 0 Presets, 1 Loops, 2 Rack, 3–5 View 1–3 (second round), 6 the NAMplifire view (1.4), 7 the Looper view (1.5). The player reads it as `VIEW`: the tile on `types`, and the firmware's texts |
 
 Defaults when a type is chosen: NOTE velocity 100; DELAY 25 (250 ms); PC_SCROLL 0 to 127; CC_SCROLL 0 to 127, step 1; TAE function 4 (DELAY), Toggle, RIG 1.
 
@@ -324,6 +335,7 @@ How the display takes part:
 
 - The views are chosen through the flow. `viewT` on the three view pages and `perfU` on `main` report their release, and the firmware does what a 7 + 8 tap does: it sends the page of the next view of the flow (`page main`, `page perfLoops`, `page perfRack`, `page perfUser`), or `page flow` when the flow has one block. Until revision 7 the view pages had a button for every view (`modeS0`–`modeS3`, `viewS0`–`viewS2`) and `main` had LOOPS and RACK; a view that is not in the flow can no longer be reached by touch from a view page, on purpose.
 - Since the second round there are three more modes, View 1 to View 3 (`FOOTSWITCH_MODE` 3–5), all shown on page `perfUser`: each of the 8 switches is a preset, a preset of the shown bank, a loop, a rack preset or a function, as the view's slots say. Which of the three is shown is in `viewT` (`VIEW 2`).
+- Since 1.4 the NAMplifire view (`FOOTSWITCH_MODE` 6) is a fourth view on `perfUser`; since 1.5 the Looper view (7) has a page of its own, `perfLooper` (page 24): its switches are fixed, the NAMplifire's looper.
 - **The view flow** (revision 6). The player builds an ordered list of views, the flow: `PRESETS → VIEW 3 → LOOPS`. It holds 1 to 8 blocks, the first is always Presets, and a view may be in it more than once. 7 + 8 steps through it. It is built on page `flow`, by foot or by touch. This replaced "swap to the view shown before" and "hold to browse".
 - **Pairs** (revision 6b). Two neighbouring switches pressed together are a pair:
 
@@ -331,8 +343,8 @@ How the display takes part:
   |---|---|---|
   | 7 + 8 | forward: the next view of the flow, from the last to the first. With a flow of one block: opens the flow editor | 1 second: the flow editor opens (page `flow`) |
   | 5 + 6 | back: the view before in the flow, from the first to the last. With a flow of one block: nothing | 1 second: Presets, the first block of the flow |
-  | 1 + 2 | bank down; rack page down in the Rack view; nothing in the Loops view | repeats every 400 ms |
-  | 2 + 3 | bank up; rack page up | repeats every 400 ms |
+  | 1 + 2 | bank down; rack page down in the Rack view; nothing in the Loops view, and no pair at all in the Looper view (1.5), where switch 1 is CLEAR | repeats every 400 ms |
+  | 2 + 3 | bank up; rack page up; no pair in the Looper view | repeats every 400 ms |
   | 6 + 7 | no job: both switches do their own | |
 
   In the flow editor the pairs mean something else: 7 + 8 is DONE, 5 + 6 undoes the last block, and 1 + 2 and 2 + 3 have no job (see "Page 20 `flow`"). With pairs turned off (`pairs` on `device`) no pair does anything; the flow editor is still reached by touch.
@@ -747,7 +759,7 @@ Where the player builds the flow: "select empty, select what comes next". The pa
 
 | id | name | what | touch | firmware sends |
 |---|---|---|---|---|
-| 1–6 | fs0–fs5 | PRESETS, LOOPS, RACK, VIEW 1, VIEW 2, VIEW 3: icon over word, the icons of the mode buttons | release | nothing to show. The view goes into the selected block. VIEW 3 again on the block it has just filled makes it the NAMplifire view (`NAM VIEW` in the block), and back; the hint then says `VIEW 3 AGAIN: NAM VIEW` |
+| 1–6 | fs0–fs5 | PRESETS, LOOPS, RACK, VIEW 1, VIEW 2, VIEW 3: icon over word, the icons of the mode buttons | release | nothing to show. The view goes into the selected block. VIEW 3 again on the block it has just filled makes it the NAMplifire view (`NAM VIEW` in the block), again the Looper view (`LOOPER`, since 1.5), and again VIEW 3; the hint says what the next press makes it: `VIEW 3 AGAIN: NAM VIEW`, `VIEW 3 AGAIN: LOOPER`, `VIEW 3 AGAIN: VIEW 3` |
 | 7 | fs6 | CLEAR, red, a bin | release | nothing to show. The flow is `[PRESETS]` again |
 | 8 | fs7 | DONE, the whole tile orange, a tick | release | the page of the view at the flow's position (`page main`, `page perfLoops`, …). The page has no other exit |
 | 9–16 | b0–b7 | the blocks of the flow, in reading order: `b0`–`b3` in the first row, `b4`–`b7` in the second (max 8, din24). Each is a slot of 120 × 33 with a body of 98 px in its middle; the arrow that leads into a block is in the block's own left 11 px (for `b4` with a hook down from the row above; `b0` has none) | release | `vis b%d,1` for every block of the flow and the empty one after it, `vis b%d,0` for the rest; `b%d.txt="PRESETS"`, `"LOOPS"`, `"RACK"`, `"VIEW 1"`…, `""` for the empty block; `b%d.picc=56` for the selected block, `=55` for the others |
@@ -833,6 +845,27 @@ Eight at a time, two columns of four, each up to 16 characters: the pedal's pres
 - **As it loads** the items are hidden and `pageT` is empty; the firmware shows those there are.
 - A touch on an item: a preset to load is loaded and `amp` comes back; a preset to store into is asked about first (`confirm`: "Store preset?", then `amp`); a value, a cabinet or a model is set and `ampParam` comes back.
 
+## Page 24 `perfLooper`: the Looper view
+
+The view page of the Looper view (since 1.5; `FOOTSWITCH_MODE` 7, `LOOPER`): the NAMplifire's looper (its firmware 1.5) from the footswitches, over Total Control's link to it (`docs/AMPLIFIRE-LINK.md`, "The looper"). Laid out as the other view pages: `fs0`–`fs3` along the top, `fs4`–`fs7` along the bottom, 120 × 117 each, outline toggles as on `perfLoops` (dark; lit, an orange frame around a deep orange body), and one strip of 38 px between the rows: the looper's state (`stateT`, 160 px), the playback's place in the loop (`posBar`, 136 px), its place and the loop's length (`timeT`, 136 px), menu (48 px). Pictures: 71 normal, 72 lit, and the four looks of the LOOP and UNDO lights, 75–78. `screens/24-perfLooper-play.png` shows it playing; `-empty`, `-rec`, `-dub`, `-stop`, `-clear` (CLEAR held, a full loop), `-none` (no NAMplifire) and `-loaded` the others.
+
+| id | name | what | touch | firmware sends |
+|---|---|---|---|---|
+| 1 | fs0 | CLEAR, switch 1 (max 16, local). A fitted font: the boxes of `perfUser` | release: as a short press of the switch, which does nothing (CLEAR acts when held 0.6 s) | `fs0.font`, `fs0.txt="CLEAR"`; `fs0.picc=72` while switch 1 is held, `=71` otherwise; `fs0.pco=63322`, `=42161` (dim) while the looper can't be used |
+| 2–4 | fs1–fs3 | switches 2–4: nothing in this view | release: nothing | `fs%d.txt=""`, `fs%d.picc=71` |
+| 5 | fs4 | LOOP, switch 5: the looper's one-button control | release: a tap (Press, Release) | `fs4.txt="LOOP"`; `fs4.picc`, as the NAMplifire's LOOP light: `75` red recording, `77` red and yellow overdubbing or on a provisional press, `76` yellow playing, `78` (a yellow frame) stopped, `71` empty; `fs4.pco` as `fs0` |
+| 6 | fs5 | STOP, switch 6 | release: Stop | `fs5.txt="STOP"`, `fs5.picc=71`; `fs5.pco=42161` while it would do nothing (empty, stopped, no looper) |
+| 7 | fs6 | RESTART+DUB, switch 7: the loop again from its start, overdubbing | release: as the switch | `fs6.txt="RESTART\r+DUB"` (two lines, the shorter one centred with spaces), `fs6.picc=71`; `fs6.pco=42161` while it would do nothing (empty, recording, no looper) |
+| 8 | fs7 | UNDO / REDO, switch 8 | release: Undo/Redo | `fs7.txt="UNDO"`, `"REDO"` once the last overdub is undone; `fs7.picc=76` (yellow) while an undo is offered, `=75` (red) once undone, `=71` otherwise; `fs7.pco` as `fs0` |
+| 9 | stateT | the state (max 16, local; a crop of the sheet, a tile of the strip). A fitted font: the largest no taller than 37 in which the text fits 156 px | release: the next view of the flow, or `page flow` when the flow has one block, as `viewT` on the other view pages | `stateT.font` with every text, then `stateT.txt`: `EMPTY` (`.pco=42161`), `REC` (red, 63943), `PLAY` (yellow, 65030), `DUB` (orange, 64325; also on a provisional press), `STOP` (cream), with ` FULL` (the recording reached the memory's end) or ` WAIT` (an overdub refused for want of a free generation) after it; `NO NAMPLIFIRE` without a ready link, `NO LOOPER` when its DSP 2 has none (or its firmware no request LOOPER), `SDRAM BAD` (red) when DSP 2's memory failed its check; `""` until the first answer. As it loads: `LOOPER` |
+| 10 | posBar | the playback's place in the loop: a progress bar (sta 1) between pictures 73 (empty) and 74 (full) | — | `posBar.val=0`…`100`: the place in per cent of the loop's length; 0 while recording, empty and without a looper |
+| 11 | timeT | the place and the length, m:ss.t (max 16, dinc31, local) | — | `timeT.txt="0:03.1 / 0:08.0"` with a loop; the length so far while recording (`"0:05.2"`); `""` empty, and without a looper |
+| 12 | menu | ≡ | none: the display opens `menu` | — |
+
+- **As it loads** the tiles have their design texts (CLEAR, LOOP, STOP, RESTART, UNDO) in dinc44, `stateT` says `LOOPER` and `timeT` is empty; nothing is hidden. The page sets `sys1=24` when it loads. The firmware fills everything on `66 18`, and while the page shows sends only what changes (the place about ten times a second while a loop plays).
+- The texts and colours the firmware sends need nothing else of the display: all four tile looks keep the cream names readable.
+- No part of the page can be hidden, and no live component lies over another.
+
 ## Nothing leaves the screen
 
 A tile with a caption or an icon is touched through a hotspot one pixel larger than the tile all round. For six tiles at an edge of the screen that put the hotspot at x −1, or its end at 481 or 273: `rack.rpLoopsH`, `midi.thruH`, `midi.sendToH`, `tempo.clockH`, `tempo.beatH`, `device.aboutH`. Those six tiles are one pixel smaller on the sides at the edge since the last round, so their hotspots end at the edge (`rpLoopsH` 0, 155, 480 × 62; `thruH` 0, 51, 241 × 74; `sendToH` 239, 51, 241 × 74; `clockH` 0, 171, 241 × 101; `beatH` 239, 171, 241 × 101; `aboutH` 0, 199, 241 × 73). Ids, names and reports are unchanged. No component of any page reaches outside 480 × 272 now; `views.ts` checks it.
@@ -841,9 +874,9 @@ A tile with a caption or an icon is touched through a hotspot one pixel larger t
 
 ```
 main --edit--> preset            main --menu--> menu
-perfLoops --menu--> menu         perfRack --menu--> menu         perfUser --menu--> menu
+perfLoops --menu--> menu         perfRack --menu--> menu         perfUser --menu--> menu         perfLooper --menu--> menu
 menu --> presets | rack | loopNames | flow | midi | tempo | device | amp
-menu back --> page sys1 (main, perfLoops, perfRack or perfUser: the one shown last);   menu home --> page sys1, the same
+menu back --> page sys1 (main, perfLoops, perfRack, perfUser or perfLooper: the one shown last);   menu home --> page sys1, the same
 presets --edit--> preset;  preset --msg0..7--> message
 rack --rpLoopsH (sys0=6)--> loops;  loops back --> page sys0
 back: presets/rack/loopNames/midi/tempo/device --> menu;  preset --> presets;  message --> preset
@@ -855,7 +888,7 @@ Page changes the firmware makes, each on a reported touch:
 
 ```
 main --perfU--> the page of the next view of the flow (or flow, when the flow has one block)
-perfLoops / perfRack / perfUser --viewT--> the same
+perfLoops / perfRack / perfUser --viewT--> the same;  perfLooper --stateT--> the same
 message --mtypeX--> types;  types --t0..t13--> message
 message --loopsBtn--> loops (send sys0=4 first) | pick (send sys2=4 first);  pick --p0..p7--> message
 preset --link--> assign;  perfUser --fs0..7 while EDIT is on--> assign
@@ -876,6 +909,8 @@ picks: message --loopsBtn, namP--> ampList (a preset) | amp (a block, a paramete
 The firmware also opens and closes `confirm`, sends the page of the stored footswitch mode after power-on, and may send `page main` at any time (for example after a footswitch press while a setup page is open).
 
 ## Which firmware works with this display
+
+**The Looper view** (1.5, 2026-12-17; made by `tools/nextion-hmi/dev/pedal-1.5/looper.ts`) needs the firmware of 1.5 for page 24 `perfLooper` and pictures 71–78, all appended: no existing page, component or picture id moved (`hmi ids OLD --diff NEW`). `hmi ids display/TotalControl.HMI --firmware` reports no mismatch against the firmware of 1.5 (25 page ids, 571 touch ids, 150 commands). An older firmware never opens page 24 and works with this display as before. It compiles in Nextion Editor 1.68.2 with 0 errors and 0 warnings (`TotalControl.tft`, 5,403,768 bytes); nothing of it has run on the display yet. A firmware of 1.5 on an older display falls back to `main` and Presets when it asks for page 24 (the display answers that it has no such page).
 
 **The NAMplifire switches** (1.4, 2026-12-13; made by `tools/nextion-hmi/dev/pedal-1.4/nam.ts`) need the firmware of 1.4: `assign` has the NAMplifire's three types (`kS6`–`kS8`, 16–18) and a new layout, `types` has NAMPLIFIRE (`t14`, 19), `perfUser` has LEARN and its line (`learnB`, `learnT`, 22–23), `message` has the NAM tiles (`namP`, `namA`, `namB`, 43–45), and back on `amp` and `ampParam` reports instead of changing the page. No existing id moved (`hmi ids OLD --diff NEW`). With an older firmware back on `amp` and `ampParam` does nothing: home still leaves.
 
@@ -984,7 +1019,8 @@ enum NEXTION_PAGE {
   FLOW_PAGE = 20,
   AMP_PAGE = 21,
   AMP_PARAM_PAGE = 22,
-  AMP_LIST_PAGE = 23
+  AMP_LIST_PAGE = 23,
+  PERF_LOOPER_PAGE = 24
 };
 
 // Page main (id 0)
@@ -1127,7 +1163,10 @@ enum NEXTION_MESSAGE_IDS {
   MESSAGE_OMNI_T = 38,
   MESSAGE_LOOPS_T = 39,
   MESSAGE_ACT_S7 = 40,
-  MESSAGE_ACT_S8 = 41
+  MESSAGE_ACT_S8 = 41,
+  MESSAGE_NAM_P = 43,
+  MESSAGE_NAM_A = 44,
+  MESSAGE_NAM_B = 45
 };
 
 // Page loops (id 5)
@@ -1379,7 +1418,8 @@ enum NEXTION_TYPES_IDS {
   TYPES_T10 = 15,
   TYPES_T11 = 16,
   TYPES_T12 = 17,
-  TYPES_T13 = 18
+  TYPES_T13 = 18,
+  TYPES_T14 = 19
 };
 
 // Page pick (id 16)
@@ -1457,7 +1497,9 @@ enum NEXTION_PERF_USER_IDS {
   PERF_USER_MENU = 16,
   PERF_USER_BANK_T = 17,
   PERF_USER_LOOPS_T = 18,
-  PERF_USER_VIEW_T = 21
+  PERF_USER_VIEW_T = 21,
+  PERF_USER_LEARN_B = 22,
+  PERF_USER_LEARN_T = 23
 };
 
 // Page assign (id 19)
@@ -1476,7 +1518,10 @@ enum NEXTION_ASSIGN_IDS {
   ASSIGN_TGT_P = 12,
   ASSIGN_TGT_T = 13,
   ASSIGN_PICK_BTN = 14,
-  ASSIGN_MOM = 15
+  ASSIGN_MOM = 15,
+  ASSIGN_K_S6 = 16,
+  ASSIGN_K_S7 = 17,
+  ASSIGN_K_S8 = 18
 };
 
 // Page flow (id 20)
@@ -1633,6 +1678,22 @@ enum NEXTION_AMP_LIST_IDS {
   AMP_LIST_I7_H = 31
 };
 
+// Page perfLooper (id 24)
+enum NEXTION_PERF_LOOPER_IDS {
+  PERF_LOOPER_FS0 = 1,
+  PERF_LOOPER_FS1 = 2,
+  PERF_LOOPER_FS2 = 3,
+  PERF_LOOPER_FS3 = 4,
+  PERF_LOOPER_FS4 = 5,
+  PERF_LOOPER_FS5 = 6,
+  PERF_LOOPER_FS6 = 7,
+  PERF_LOOPER_FS7 = 8,
+  PERF_LOOPER_STATE_T = 9,
+  PERF_LOOPER_POS_BAR = 10,
+  PERF_LOOPER_TIME_T = 11,
+  PERF_LOOPER_MENU = 12
+};
+
 // Pictures (the numbers pic and picc attributes take)
 enum NEXTION_PICTURE {
   PIC_GEN_MENU_SHEET_NORMAL = 0,
@@ -1702,7 +1763,18 @@ enum NEXTION_PICTURE {
   PIC_GEN_AMP_LIST_SHEET_LIT = 64,
   PIC_AMP_BG = 65,
   PIC_AMPPARAM_BG = 66,
-  PIC_AMPLIST_BG = 67
+  PIC_AMPLIST_BG = 67,
+  PIC_PERFUSER_NAM = 68,
+  PIC_PERFUSER_NAM_LIT = 69,
+  PIC_MESSAGE_NAM = 70,
+  PIC_GEN_PERF_LOOPER_SHEET_NORMAL = 71,
+  PIC_GEN_PERF_LOOPER_SHEET_LIT = 72,
+  PIC_GEN_PERF_LOOPER_POS_BAR_NORMAL = 73,
+  PIC_GEN_PERF_LOOPER_POS_BAR_ON = 74,
+  PIC_LOOPER_RED = 75,
+  PIC_LOOPER_YELLOW = 76,
+  PIC_LOOPER_DUB = 77,
+  PIC_LOOPER_STOP = 78
 };
 ```
 

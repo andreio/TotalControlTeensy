@@ -1,6 +1,7 @@
 #include "nam_actions.h"
 #include "amplifire_params.h"
 #include "links.h"
+#include "looper.h"
 #include "nam_link.h"
 #include "nextion_fonts.h"
 #include "nextion_main.h"
@@ -106,6 +107,21 @@ void namDefaultView(View view) {
 
 static_assert(NAM_VIEW == VIEW_COUNT - 1, "the NAMplifire view is the last");
 
+// Table 1.4.x had 44 blocks, the gate (0) to the tuner (43); table 1.5 has
+// the Drop at 0, the same 44 after it in the same order, then the looper.
+const uint8_t BLOCKS_1_4 = 44;
+static_assert(afp::B_DROP == 0 && afp::B_GATE == 1 && afp::B_TUNER == 44,
+              "a table whose blocks are not table 1.4's one higher: "
+              "namBlocksFrom14 must map them by name");
+
+void namBlocksFrom14(View view) {
+  for (uint8_t slot = 0; slot < VIEW_SLOTS; slot++) {
+    if (view[slot].type == LINK_NAM_BLOCK && view[slot].target < BLOCKS_1_4) {
+      view[slot].target++;
+    }
+  }
+}
+
 // ---- what the NAMplifire is now ---------------------------------------------
 
 const uint16_t PARAMS = afp::kParamCount;
@@ -182,7 +198,8 @@ static int16_t polledPreset = -1;
 // A toggle or a step whose value is not known yet: it is read first.
 struct Pending {
   uint16_t index;
-  uint8_t op; // NAM_BLOCK_TOGGLE, NAM_PARAM_TOGGLE, NAM_PARAM_STEP
+  uint8_t op; // NAM_BLOCK_TOGGLE, NAM_PARAM_TOGGLE, NAM_PARAM_STEP; NAM_BLOCK_ON
+              // (namSwitchOn: set only if off)
   int16_t a, b;
 };
 static Pending pending[PENDING_MAX];
@@ -359,6 +376,12 @@ static void applyAction(uint16_t index, uint8_t op, int16_t a, int16_t b) {
     break;
   case NAM_PARAM_STEP:
     setValue(index, stepped(index, value, b));
+    break;
+  // namSwitchOn: only when it is off.
+  case NAM_BLOCK_ON:
+    if (!value) {
+      setValue(index, 1);
+    }
     break;
   }
 }
@@ -546,6 +569,10 @@ static void onLoaded(uint8_t preset, uint8_t step, uint8_t tries,
 void namOnReply(uint32_t tag, uint8_t result, const uint8_t *data,
                 uint8_t length) {
   uint8_t op = tag & 0xff;
+  if (op == LOOPER_TAG) {
+    looperOnReply(tag, result, data, length);
+    return;
+  }
   uint16_t a = (tag >> 8) & 0xffff;
   uint8_t b = tag >> 24;
   switch (op) {
@@ -612,6 +639,29 @@ void namFire(const Message &m) {
   }
 }
 
+// The preset steps, and the looper's controls (looper.h). Loop clear acts
+// when held, not on the press.
+static void pressFunction(uint8_t function) {
+  switch (function) {
+  case NAM_FUNCTION_PRESET_DOWN:
+  case NAM_FUNCTION_PRESET_UP:
+    stepPreset(function == NAM_FUNCTION_PRESET_UP);
+    break;
+  case NAM_FUNCTION_LOOP:
+    looperLoopDown();
+    break;
+  case NAM_FUNCTION_LOOP_STOP:
+    looperStop();
+    break;
+  case NAM_FUNCTION_LOOP_RESTART_DUB:
+    looperRestartDub();
+    break;
+  case NAM_FUNCTION_LOOP_UNDO:
+    looperUndo();
+    break;
+  }
+}
+
 void namLinkPressed(Link link) {
   if (!linkReady()) {
     return;
@@ -636,13 +686,18 @@ void namLinkPressed(Link link) {
     }
     break;
   case LINK_NAM_FUNCTION:
-    stepPreset(link.target == NAM_FUNCTION_PRESET_UP);
+    pressFunction(link.target);
     break;
   }
 }
 
-// A momentary block goes back to what it was before the press.
+// A momentary block goes back to what it was before the press; the looper's
+// one-button control is let go.
 void namLinkReleased(Link link) {
+  if (link.type == LINK_NAM_FUNCTION && link.target == NAM_FUNCTION_LOOP) {
+    looperLoopUp();
+    return;
+  }
   if (link.type != LINK_NAM_BLOCK || !link.momentary ||
       link.target >= afp::kBlockCount) {
     return;
@@ -658,6 +713,16 @@ void namLinkReleased(Link link) {
   } else {
     setValue(on, before == HELD_ON);
   }
+}
+
+// Read again even when it is known: it may have changed on the NAMplifire
+// without an event that reached us.
+void namSwitchOn(uint16_t index) {
+  if (!linkReady() || index >= PARAMS) {
+    return;
+  }
+  forgetValue(index);
+  act(index, NAM_BLOCK_ON, 0, 0);
 }
 
 // ---- what the NAMplifire is now ---------------------------------------------
@@ -1129,6 +1194,7 @@ void namOnLinkState() {
   polledPreset = -1;
   loadingPreset = -1;
   dirty |= DRAW_TILES | DRAW_HEADER;
+  looperOnLinkState();
 }
 
 // The view shows while the footswitches are in it and its page is there.

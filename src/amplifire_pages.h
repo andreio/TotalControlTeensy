@@ -49,7 +49,8 @@ void pickAmpBlock(uint8_t *block, uint8_t returnPage, void (*onPicked)());
 // A parameter, an index into afp::kParams: a block on amp, then one of its
 // parameters on ampParam.
 void pickAmpParam(uint16_t *index, uint8_t returnPage, void (*onPicked)());
-// A NAM_FUNCTION (ampList: PRESET -, PRESET +).
+// A NAM_FUNCTION (ampList: PRESET -, PRESET +, LOOP, LOOP STOP, RESTART+DUB,
+// LOOP UNDO, LOOP CLEAR).
 void pickAmpFunction(uint8_t *function, uint8_t returnPage, void (*onPicked)());
 // ampParam's value editor on parameter `index`, from `*value`: fine and
 // large steps, an enumeration's list, a switch. Each change is written to

@@ -24,7 +24,8 @@ bool isViewMode(uint8_t mode) {
 
 const char *footswitchModeLabel(uint8_t mode) {
   static const char *const LABELS[FOOTSWITCH_MODE_COUNT] = {
-      "PRESETS", "LOOPS", "RACK", "VIEW 1", "VIEW 2", "VIEW 3", "NAMPLIFIRE"};
+      "PRESETS", "LOOPS",  "RACK",       "VIEW 1",
+      "VIEW 2",  "VIEW 3", "NAMPLIFIRE", "LOOPER"};
   return mode < FOOTSWITCH_MODE_COUNT ? LABELS[mode] : "?";
 }
 
@@ -39,6 +40,8 @@ uint8_t modePage() {
   case VIEW_3_MODE:
   case NAM_MODE:
     return PERF_USER_PAGE;
+  case LOOPER_MODE:
+    return PERF_LOOPER_PAGE;
   }
   return MAIN_PAGE;
 }

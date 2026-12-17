@@ -2,6 +2,7 @@
 #include "assign_page.h"
 #include "confirm.h"
 #include "flow.h"
+#include "looper.h"
 #include "loops_page.h"
 #include "pedal_state.h"
 #include "perf_pages.h"
@@ -227,6 +228,9 @@ static void dispatchTouch(uint8_t page, uint8_t id, bool pressed) {
   case FLOW_PAGE:
     onFlowTouch(id, pressed);
     break;
+  case PERF_LOOPER_PAGE:
+    onPerfLooperTouch(id, pressed);
+    break;
 #ifdef AMPLIFIRE_LINK
   default:
     onAmplifireTouch(page, id, pressed);
@@ -309,6 +313,10 @@ static void onPageShown(uint8_t page, uint8_t previous) {
   case PERF_USER_PAGE:
     setFootswitchMode(viewModeToShow());
     showPerfUserPage();
+    break;
+  case PERF_LOOPER_PAGE:
+    setFootswitchMode(LOOPER_MODE);
+    showPerfLooperPage();
     break;
   case ASSIGN_PAGE:
     showAssignPage();

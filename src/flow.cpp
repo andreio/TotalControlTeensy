@@ -9,8 +9,9 @@
 // The tiles of the editor after the six views.
 const uint8_t TILE_CLEAR = 6;
 const uint8_t TILE_DONE = 7;
-// The NAMplifire view has no tile of its own: VIEW 3 pressed again on the
-// block it has just filled makes that block NAMPLIFIRE (and again, VIEW 3).
+// The NAMplifire view and the Looper view have no tile of their own: VIEW 3
+// pressed again on the block it has just filled makes that block the
+// NAMplifire view, again the Looper view, and again VIEW 3.
 const uint8_t TILE_VIEW_3 = VIEW_3_MODE;
 
 static uint8_t flowCount = 1;
@@ -125,6 +126,18 @@ bool isFlowEditorOpen() { return flowEditing; }
 
 void closeFlowEditor() { flowEditing = false; }
 
+// VIEW 3 again on the block it has just filled: the next of VIEW 3, NAM VIEW
+// and LOOPER, round.
+static uint8_t afterView3(uint8_t mode) {
+  switch (mode) {
+  case VIEW_3_MODE:
+    return NAM_MODE;
+  case NAM_MODE:
+    return LOOPER_MODE;
+  }
+  return VIEW_3_MODE;
+}
+
 // A block holds 8 characters: the NAMplifire view is NAM VIEW there.
 static const char *blockLabel(uint8_t mode) {
   return mode == NAM_MODE ? "NAM VIEW" : footswitchModeLabel(mode);
@@ -149,9 +162,8 @@ static void updateFlowPage() {
                                      : PIC_GEN_FLOW_SHEET_NORMAL);
   }
   if (view3Block < flowCount) {
-    NEXTION_PRINT("hint.txt=\"%s\"", flow[view3Block] == NAM_MODE
-                                         ? "VIEW 3 AGAIN: VIEW 3"
-                                         : "VIEW 3 AGAIN: NAM VIEW");
+    NEXTION_PRINT("hint.txt=\"VIEW 3 AGAIN: %s\"",
+                  blockLabel(afterView3(flow[view3Block])));
   } else if (selectedBlock == FLOW_MAX) {
     NEXTION_PRINT("hint.txt=\"FULL: TOUCH A BLOCK\"");
   } else if (selectedBlock < flowCount) {
@@ -193,7 +205,7 @@ static void pickFlowView(uint8_t view) {
 
 // VIEW 3 again on the block it has just filled.
 static void swapNamView() {
-  flow[view3Block] = flow[view3Block] == NAM_MODE ? VIEW_3_MODE : NAM_MODE;
+  flow[view3Block] = afterView3(flow[view3Block]);
   storeFlow();
   updateFlowPage();
 }

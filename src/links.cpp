@@ -18,15 +18,21 @@ const uint8_t DEFAULT_VIEW_PRESETS = 4;
 // A function as the assign page names it, in the order of VIEW_FUNCTION.
 static const char *const FUNCTION_NAMES[VIEW_FUNCTION_COUNT] = {
     "BANK DOWN", "BANK UP", "NEXT VIEW", "TAP TEMPO", "SAVE"};
-// The same for the NAMplifire's, in the order of NAM_FUNCTION, and on their
-// tiles.
+// The same for the NAMplifire's, in the order of NAM_FUNCTION (14
+// characters at most), and on their tiles (two lines: `\r` between them).
 static const char *const NAM_FUNCTION_NAMES[NAM_FUNCTION_COUNT] = {
-    "PRESET DOWN", "PRESET UP"};
-static const char *const NAM_FUNCTION_TILES[NAM_FUNCTION_COUNT] = {"PRESET -",
-                                                                   "PRESET +"};
+    "PRESET DOWN", "PRESET UP",   "LOOP",      "LOOP STOP",
+    "RESTART+DUB", "LOOP UNDO",   "LOOP CLEAR"};
+static const char *const NAM_FUNCTION_TILES[NAM_FUNCTION_COUNT] = {
+    "PRESET -",       "PRESET +",     "LOOP",         "LOOP\\rSTOP",
+    "RESTART\\r+DUB", "LOOP\\rUNDO", "LOOP\\rCLEAR"};
 
 static Link presetLinks[PRESET_COUNT];
 static View views[VIEW_COUNT];
+
+const char *namFunctionName(uint8_t function) {
+  return function < NAM_FUNCTION_COUNT ? NAM_FUNCTION_NAMES[function] : "-";
+}
 
 uint8_t linkTargetCount(uint8_t type) {
   switch (type) {

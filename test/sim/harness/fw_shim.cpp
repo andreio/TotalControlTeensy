@@ -44,7 +44,7 @@ std::string simNamSent;
 bool simNamIsReady() { return simNamReady; }
 int16_t simNamPolledPreset() { return simNamPreset; }
 
-// "SET 259 1", "GETN 27 1", "LOAD 5", "LIST 0 4".
+// "SET 259 1", "GETN 27 1", "LOAD 5", "LIST 0 4", "LOOPER".
 std::string simNamText(uint8_t op, const uint8_t *args, uint8_t length) {
   char text[48];
   uint16_t index = length >= 2 ? args[0] | args[1] << 8 : 0;
@@ -65,6 +65,9 @@ std::string simNamText(uint8_t op, const uint8_t *args, uint8_t length) {
   case 11: // LIST
     snprintf(text, sizeof(text), "LIST %u %u", length ? args[0] : 0,
              length >= 2 ? args[1] : 0);
+    break;
+  case 32: // LOOPER, no arguments
+    snprintf(text, sizeof(text), length ? "LOOPER %u" : "LOOPER", length);
     break;
   default:
     snprintf(text, sizeof(text), "OP %u", op);

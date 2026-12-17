@@ -2,6 +2,7 @@
 #include "debug.h"
 #include "flow.h"
 #include "links.h"
+#include "looper.h"
 #include "nam_actions.h"
 #include "pedal_state.h"
 #include "perf_pages.h"
@@ -64,8 +65,12 @@ enum SWITCH_HOLD : byte {
   // A preset with a momentary link: to put its target back, the release is
   // a press again.
   HOLD_MOMENTARY_PRESET,
-  // A momentary NAMplifire block: the release puts it back.
+  // A momentary NAMplifire block: the release puts it back. The looper's
+  // one-button control (Loop): the release lets it go.
   HOLD_NAM_MOMENTARY,
+  // Loop clear: sent once held LOOPER_CLEAR_HOLD_MS; then held on.
+  HOLD_LOOPER_CLEAR,
+  HOLD_LOOPER_CLEARED,
 };
 
 // What a pair does.
@@ -239,6 +244,21 @@ static void onFunctionPressed(uint i, uint8_t function) {
   holdViewFunction(i, true);
 }
 
+// A NAMplifire slot: a block, a preset or a function. A momentary block and
+// the looper's Loop get their release; Loop clear acts only once held.
+static void onNamSlotPressed(uint i, Link slot) {
+  heldLinks[i] = slot;
+  bool function = slot.type == LINK_NAM_FUNCTION;
+  if (function && slot.target == NAM_FUNCTION_LOOP_CLEAR) {
+    holds[i] = HOLD_LOOPER_CLEAR;
+    looperClearHeld(true);
+    return;
+  }
+  bool released = slot.momentary || (function && slot.target == NAM_FUNCTION_LOOP);
+  holds[i] = released ? HOLD_NAM_MOMENTARY : HOLD_SILENT;
+  namLinkPressed(slot);
+}
+
 // A user view: the switch does what its slot says. A preset there is pressed
 // as by its own switch in Presets mode, whichever bank it is in. In the
 // NAMplifire view a press while learning is learn's: it assigns what was
@@ -266,9 +286,7 @@ static void onViewSwitchPressed(uint i) {
   case LINK_NAM_BLOCK:
   case LINK_NAM_PRESET:
   case LINK_NAM_FUNCTION:
-    holds[i] = slot.momentary ? HOLD_NAM_MOMENTARY : HOLD_SILENT;
-    heldLinks[i] = slot;
-    namLinkPressed(slot);
+    onNamSlotPressed(i, slot);
     break;
   default:
     holds[i] = HOLD_SILENT;
@@ -301,6 +319,10 @@ static void onSwitchPressed(uint i) {
   case RACK_MODE:
     onRackSwitchPressed(i);
     break;
+  // The Looper view: its switches are NAM functions of the looper.
+  case LOOPER_MODE:
+    onNamSlotPressed(i, looperViewSlot(i));
+    break;
   default:
     onViewSwitchPressed(i);
     break;
@@ -308,6 +330,14 @@ static void onSwitchPressed(uint i) {
 }
 
 static void onSwitchHeld(uint i) {
+  // From the switch going down, the pair window included.
+  if (holds[i] == HOLD_LOOPER_CLEAR) {
+    if (millis() - switchChanged[i] >= LOOPER_CLEAR_HOLD_MS) {
+      holds[i] = HOLD_LOOPER_CLEARED;
+      looperClear();
+    }
+    return;
+  }
   if (holds[i] == HOLD_BANK_STEP) {
     if (millis() - bankStepped[i] >= PAIR_REPEAT_MS) {
       stepHeldBank(i);
@@ -370,6 +400,11 @@ static void onSwitchReleased(uint i) {
     holds[i] = HOLD_SILENT;
     namLinkReleased(heldLinks[i]);
     break;
+  case HOLD_LOOPER_CLEAR:
+  case HOLD_LOOPER_CLEARED:
+    holds[i] = HOLD_SILENT;
+    looperClearHeld(false);
+    break;
   case HOLD_SILENT:
     break;
   }
@@ -418,15 +453,17 @@ static void stepPairBank() {
 
 // The job of the pair that starts with this switch, in the mode the pedal
 // is in; NO_PAIR when it has none. The bank pairs have none in Loops mode,
-// where nothing has a bank, nor in the flow editor, where every switch is a
-// tile.
+// where nothing has a bank, in the Looper view, whose switch 1 is CLEAR and
+// 2-4 nothing, nor in the flow editor, where every switch is a tile.
 static SWITCH_PAIR pairJob(uint first) {
   for (const SwitchPair &next : PAIRS) {
     if (next.first != first) {
       continue;
     }
     bool bank = next.job == PAIR_BANK_DOWN || next.job == PAIR_BANK_UP;
-    if (bank && (pedalState.footswitchMode == LOOPS_MODE || isFlowEditorOpen())) {
+    if (bank && (pedalState.footswitchMode == LOOPS_MODE ||
+                 pedalState.footswitchMode == LOOPER_MODE ||
+                 isFlowEditorOpen())) {
       return NO_PAIR;
     }
     return next.job;

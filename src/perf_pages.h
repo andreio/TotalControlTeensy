@@ -6,9 +6,10 @@
 // The footswitch modes and the two performance pages beside main: perfLoops
 // (the footswitches toggle the loops) and perfRack (they toggle 8 rack
 // presets, paged through the 128). A third one, perfUser, shows the three
-// user views and the NAMplifire view (view_page.h). The mode is set before its page is shown, or by
-// one of the three pages loading (main never sets it: see showHome). It is
-// kept in the pedal state, with the mode before it.
+// user views and the NAMplifire view (view_page.h); perfLooper the Looper view
+// (looper.h). The mode is set before its page is shown, or by one of these
+// pages loading (main never sets it: see showHome). It is kept in the pedal
+// state, with the mode before it.
 
 const size_t LIVE_LOOPS_TEXT_SIZE = 21; // loopsT holds 20 characters
 // The NAMplifire view's line (learnT): 32 characters.
@@ -18,8 +19,8 @@ const size_t LINE_TEXT_SIZE = 33;
 uint8_t modePage();
 // View 1, 2, 3 or the NAMplifire view: page perfUser.
 bool isViewMode(uint8_t mode);
-// "PRESETS", "LOOPS", "RACK", "VIEW 1" .. "NAMPLIFIRE": also the options of
-// a Mode message.
+// "PRESETS", "LOOPS", "RACK", "VIEW 1" .. "NAMPLIFIRE", "LOOPER": also the
+// options of a Mode message.
 const char *footswitchModeLabel(uint8_t mode);
 // A performance page has loaded: its mode is the footswitch mode now.
 void setFootswitchMode(FOOTSWITCH_MODE mode);

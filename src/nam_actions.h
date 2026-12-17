@@ -33,12 +33,18 @@ enum NAM_OP : uint8_t {
 };
 const uint8_t NAM_OP_COUNT = 9;
 
-// What a LINK_NAM_FUNCTION slot does.
+// What a LINK_NAM_FUNCTION slot does. The looper's (looper.h) are what the
+// Looper view's switches do.
 enum NAM_FUNCTION : uint8_t {
   NAM_FUNCTION_PRESET_DOWN,
   NAM_FUNCTION_PRESET_UP,
+  NAM_FUNCTION_LOOP,             // the one-button control: Press, Release
+  NAM_FUNCTION_LOOP_STOP,        // Stop
+  NAM_FUNCTION_LOOP_RESTART_DUB, // Stop, Play, Rec/Dub
+  NAM_FUNCTION_LOOP_UNDO,        // Undo/Redo
+  NAM_FUNCTION_LOOP_CLEAR,       // Clear, once held LOOPER_CLEAR_HOLD_MS
 };
-const uint8_t NAM_FUNCTION_COUNT = 2;
+const uint8_t NAM_FUNCTION_COUNT = 7;
 
 // The NAMplifire view is the last view: views[NAM_VIEW] (VIEW_COUNT is 4).
 const uint8_t NAM_VIEW = NAM_MODE - VIEW_1_MODE;
@@ -76,9 +82,13 @@ int16_t namBlockOf(uint16_t onIndex); // the block whose "on" this is, -1: none
 // A NAM message of a preset goes out (presets.cpp, sendMessage).
 void namFire(const Message &m);
 // A NAM link of a view slot: pressed, and released (a momentary block turns
-// back on its release).
+// back on its release, the looper's one-button control is let go). Loop
+// clear does nothing on the press: switches.cpp sends it once held.
 void namLinkPressed(Link link);
 void namLinkReleased(Link link);
+// A switch parameter (a block's "on") to 1 unless the NAMplifire has it on
+// already: it is read first, and set only if it is off.
+void namSwitchOn(uint16_t index);
 
 // ---- what the NAMplifire is now, for tiles, texts and toggles ---------------
 int8_t namBlockOn(uint8_t block); // 1 on, 0 off, -1 not known (it is asked)
@@ -91,6 +101,10 @@ bool namPresetName(uint8_t preset, char *name13);
 // The starting layout: Preset -, Preset +, Comp, Drive, Mod, Delay, Reverb,
 // Tuner.
 void namDefaultView(View view);
+// A view stored by firmware 1.4 ("TVW2") numbers the NAMplifire's blocks as
+// its table 1.4.x did. Table 1.5 put the Drop in front of them (and the
+// looper after them): the same block is one higher now.
+void namBlocksFrom14(View view);
 // The NAMplifire view's page shows / stops showing: read what its tiles need
 // and follow the pedal while it shows. namTick calls them as it sees the
 // page come and go; a second call does nothing. Learning goes on when the

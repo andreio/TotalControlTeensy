@@ -36,7 +36,7 @@ const uint32_t STATE = 21200;        // 34 bytes in firmware 1.1
 const uint32_t SETTINGS = 22000;     // 12 bytes in firmware 1.1 ("TSE1")
 const uint32_t LINKS_FORMAT = 23000; // "TLK1"
 const uint32_t LINKS = 23004;        // 128 x 2 bytes
-const uint32_t VIEWS_FORMAT = 23500; // "TVW2" ("TVW1": three views)
+const uint32_t VIEWS_FORMAT = 23500; // "TVW3" ("TVW2": blocks of table 1.4; "TVW1": three views)
 const uint32_t VIEWS = 23504;        // 4 x 8 x 2 bytes (3 for "TVW1")
 const uint32_t FLOW_FORMAT = 23600;  // "TFL1"
 const uint32_t FLOW = 23604;         // how many views, then 8 views
@@ -224,9 +224,10 @@ public:
   // firmware sent and no namReply has answered yet, whether namSent has
   // told of them or not.
   std::string namWaiting();
-  // Answers the request that waits longest: its result (0 ok) and data.
-  // False when none waits.
-  bool namReply(uint8_t result, const std::vector<uint8_t> &data = {});
+  // Answers the request that waits longest: its result (0 ok) and data;
+  // then runs the firmware for runMs. False when none waits.
+  bool namReply(uint8_t result, const std::vector<uint8_t> &data = {},
+                uint32_t runMs = 50);
   // ... ok, with these values (GETN, SET).
   bool namReplyValues(std::initializer_list<int16_t> values);
   // From POLL: kind 1, a parameter changed on the pedal; kind 2, a preset

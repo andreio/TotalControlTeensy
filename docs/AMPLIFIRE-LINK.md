@@ -120,7 +120,7 @@ every change of the link's state, for example
 
 Preset changes and expression pedals can still go to the AmpliFIRE as ordinary MIDI program and
 control changes on the MIDI cable. Since 2026-12-13 Total Control's presets and views can also act
-on the pedal over the link: see "Switches" below.
+on the pedal over the link: see "Switches" below; since 1.5 its looper too: "The looper".
 
 ## The AmpliFIRE on Total Control's display
 
@@ -228,7 +228,7 @@ as it is.
 |---|---|---|---|
 | `LINK_NAM_BLOCK` (6) | a block of `afp::kBlocks` with an "on" parameter | toggles it; momentary: the release puts it back | while the block is on |
 | `LINK_NAM_PRESET` (7) | 0-127 | loads it | while it is the pedal's preset |
-| `LINK_NAM_FUNCTION` (8) | 0 Preset -, 1 Preset + | the preset before / after the pedal's | never |
+| `LINK_NAM_FUNCTION` (8) | 0 Preset -, 1 Preset +; since 1.5 the looper's: 2 Loop, 3 Loop stop, 4 Loop restart+dub, 5 Loop undo, 6 Loop clear (below, "The looper") | the preset before / after the pedal's; the looper's as the Looper view's switches | never |
 
 A slot that can't be (another type, a target out of range, a block without "on") is stored empty.
 Only views have NAM links; a preset's own link stays a loop or a rack preset.
@@ -239,6 +239,15 @@ from `TVW1` keeps its three views and gets the starting NAMplifire view; a pedal
 and a factory reset, get the default View 1, empty Views 2 and 3, and the starting NAMplifire
 view. SysEx REQUEST_VIEW_STATE and SEND_VIEW_STATE take views 0-3 (3 the NAMplifire view); the
 payload per view is unchanged. The view flow and the Mode message (`omni`) can name mode 6.
+
+A `LINK_NAM_BLOCK` names its block by its number in `amplifire_params.h`'s `kBlocks`, which a new
+table can shift: the NAMplifire's table 1.5 put the Drop in front as block 0 (and the looper last),
+so every block of table 1.4 is one higher (comp 2 -> 3, delay 27 -> 28, tuner 43 -> 44). Since
+Total Control 1.5 the marker is `TVW3` (blocks numbered as table 1.5, as the web editor of
+2026-12-17 numbers them too); views behind `TVW2` (firmware 1.4, table 1.4) have each NAMplifire
+block slot moved one up once, at power-on, and are written back behind `TVW3`. A Total Control that
+ran a build with table 1.5 but the marker `TVW2` (origin/main from 5b4f141 to bd7c4a9, 2026-12-17)
+and had NAMplifire block slots set with it would have those moved one too far.
 
 ### What Total Control knows of the pedal
 
@@ -289,3 +298,81 @@ changes.
 `amplifire_link.h`, without it there is none, and the simulator (`test/sim`, built without the
 link) puts a stand-in there that records the requests and answers them as a scenario says
 (`test/sim/scenarios/20_namplifire.cpp`).
+
+## The looper (Total Control 1.5)
+
+Decided 2026-12-17 (the user): a Looper view for NAMplifire 1.5's looper (amplifire-nam
+`docs/notes/looper.md`; request LOOPER, `docs/protocol.md`), and its controls as NAM functions of
+any view. The firmware's side is `src/looper.{h,cpp}`; it goes over the same seam as the switches
+(`nam_link.h`), so it needs a pedal whose schema is `amplifire_params.h`'s (0x00340834, firmware
+1.5.0), and without a ready link nothing goes out.
+
+### The Looper view
+
+`FOOTSWITCH_MODE` 7 (`LOOPER_MODE`, LOOPER), on a page of its own, `perfLooper` (24;
+`display/FIRMWARE-INTERFACE.md`). Not a user view: its switches are fixed, and are the NAM
+functions below.
+
+| Switch | Tile | Does |
+|---|---|---|
+| 5 | LOOP | the NAMplifire's one-button control: `looper.cmd` Press when the press counts, Release when the switch is let go. The pedal itself makes a press, a double press (stop) or a hold (undo, clear) of them |
+| 6 | STOP | `looper.cmd` Stop |
+| 7 | RESTART+DUB | the loop again from its start, overdubbing: `looper.cmd` Stop, Play (from the start), Rec/Dub (PLAY -> DUB), each sent when the one before is acknowledged, at once. Only while a loop plays, overdubs (or waits on a provisional press) or is stopped; nothing while empty or recording, or while one is on its way |
+| 8 | UNDO / REDO | `looper.cmd` Undo/Redo |
+| 1 | CLEAR | `looper.cmd` Clear, once held 0.6 s (from the switch going down); lit while held |
+| 2-4 | (nothing) | |
+
+- **Pairs.** 5 + 6 (back in the flow; held: Presets) and 7 + 8 (forward; held: the flow editor)
+  are as in every view, so 5-8 wait the 50 ms pair window before they act. 1 + 2 and 2 + 3 have no
+  job here (switch 1 is CLEAR, 2-4 nothing): they are off, and switch 1 acts without the window.
+- **Entering the view** (and a link that becomes ready while it shows): `looper.on` is read
+  (GETN) and set to 1 when it is 0, as the NAMplifire's own Looper footswitch mode does.
+- **The state**: request LOOPER (32) about 10 times a second while the view shows and the link is
+  ready, and at once after a command is acknowledged; nothing while it doesn't show. Its two words:
+  the state (bits 24-31 'L' while DSP 2 has the looper; 0-2 empty, recording, playing,
+  overdubbing, stopped; 3 a provisional press; 4 an undo offered, 5 undone; 6 FULL; 7 the SDRAM
+  failed its check; 12 WAIT) and the loop's length and the playback's place, in 10 ms. A state
+  word of 0, or `bad_op` (a firmware without the request), is no looper.
+- **What it shows.** LOOP as the pedal's LOOP light: red recording, red and yellow overdubbing or
+  on a provisional press, yellow playing, a yellow frame stopped, dark empty. UNDO reads REDO once
+  undone; yellow while an undo is offered, red undone, dark otherwise. STOP and RESTART+DUB are dim
+  while they would do nothing, every tile while the looper can't be used. The strip: the state in
+  the largest font that fits (`EMPTY`, `REC`, `PLAY`, `DUB`, `STOP`, with ` FULL` or ` WAIT`;
+  `NO NAMPLIFIRE`, `NO LOOPER`, `SDRAM BAD`), a bar of the playback's place, and the place and the
+  length as m:ss.t (the length so far while recording). A touch on a tile is a tap of its switch;
+  a touch on the state goes on in the flow.
+- **In the flow** it has no tile of its own in the flow editor: VIEW 3 pressed again on the block
+  it has just filled makes it the NAMplifire view, again the Looper view (`LOOPER` in the block),
+  and again VIEW 3, the hint saying what the next press gives. So the NAMplifire view is reached
+  as before (VIEW 3 twice), and both AmpliFIRE views are behind the one tile. A Mode message can
+  name it (7, `VIEW LOOPER`), made on the pedal's own message page: the web editor of 2026-12-17
+  lists the modes 0-6 only.
+
+### The loop functions
+
+`LINK_NAM_FUNCTION` targets 2-6 (Loop, Loop stop, Loop restart+dub, Loop undo, Loop clear): a slot
+of any view (the assign page's NAM FUNC, `LOOP` ... `LOOP CLEAR`; the tiles `LOOP`, `LOOP` over
+`STOP` ...) does what the Looper view's switch does: Loop sends Press and, when let go, Release;
+Loop clear acts once held 0.6 s. Outside the Looper view the state is not polled: Loop
+restart+dub asks for it first (one LOOPER request) and then decides. They do not switch
+`looper.on` on (the pedal's own footswitch functions don't either). The web editor of 2026-12-17
+knows targets 0 and 1 only and shows the others as `Function 2` ... `Function 6`; a view it sends
+back keeps them.
+
+### The link's time
+
+Each command is one SET of `looper.cmd`, one request and its reply over the link: 2-3 ms by
+amplifire-nam's simulator of the PIC (`docs/protocol.md` section 10). RESTART+DUB's three go one
+after the other, each as soon as the one before is answered (in the same pass of `loop()`, the
+simulator shows), and no poll goes between them: about 6-9 ms for the three, plus up to one
+exchange already on its way (a LOOPER poll or the client's POLL) before Stop, and, before all of
+it, switch 7's 50 ms pair window and its 10 ms debounce. The NAMplifire gives each command the time
+it arrives, so Play's start of the loop and Rec/Dub's start of the overdub are one exchange apart.
+Measured on the pedal: not yet.
+
+### For the tests
+
+`test/sim/scenarios/21_looper.cpp`: the view in the flow, `looper.on`, the poll's rate and when it
+stops, every switch's `looper.cmd`, RESTART+DUB's sequence and the states it refuses, CLEAR's hold,
+the tiles and the strip for every state the request can give, and the functions in a user view.
+The stand-in names request 32 `LOOPER`.

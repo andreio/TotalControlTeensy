@@ -633,7 +633,7 @@ void Pedal::storeLink(uint8_t index, uint8_t type, uint8_t target,
 void Pedal::storeSlot(uint8_t view, uint8_t slot, uint8_t type, uint8_t target,
                       bool momentary) {
   needOff(running());
-  if (!hasMarker(layout::VIEWS_FORMAT, "TVW2")) {
+  if (!hasMarker(layout::VIEWS_FORMAT, "TVW3")) {
     fprintf(stderr, "sim: storeSlot needs factory() first\n");
     exit(2);
   }
@@ -693,10 +693,11 @@ std::string Pedal::namWaiting() {
   return image->namWaiting();
 }
 
-bool Pedal::namReply(uint8_t result, const std::vector<uint8_t> &data) {
+bool Pedal::namReply(uint8_t result, const std::vector<uint8_t> &data,
+                     uint32_t runMs) {
   needRunning(running(), "namReply");
   bool answered = image->namReply(result, data.data(), (uint8_t)data.size());
-  run(50);
+  run(runMs);
   return answered;
 }
 

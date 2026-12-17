@@ -5,6 +5,7 @@
 #include "amplifire_pages.h"
 #include "amplifire_link.h"
 #include "confirm.h"
+#include "links.h"
 #include "nam_actions.h"
 #include "nextion_main.h"
 #include "ui.h"
@@ -990,7 +991,8 @@ void drawList() {
     if (listMode == LIST_ENUM) {
       strlcpy(text, afp::kParams[listParam].values[at], sizeof(text));
     } else if (listMode == LIST_FUNCTION) {
-      strlcpy(text, at == NAM_FUNCTION_PRESET_DOWN ? "PRESET -" : "PRESET +", sizeof(text));
+      // PRESET - and PRESET +, as their tiles say; the looper's as the assign page names them.
+      strlcpy(text, at == NAM_FUNCTION_PRESET_DOWN ? "PRESET -" : at == NAM_FUNCTION_PRESET_UP ? "PRESET +" : namFunctionName(at), sizeof(text));
     } else {
       const char *name = !namesKnown ? "" : itemState[k] == afp::SLOT_OK ? itemName[k] : itemState[k] == afp::SLOT_EMPTY ? "-" : "?";
       snprintf(text, sizeof(text), presets ? "%03u %s" : "%02u %s", presets ? at + 1 : at, name);

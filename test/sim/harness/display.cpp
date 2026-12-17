@@ -22,6 +22,11 @@ const uint8_t PERF_LOOPS = 13;
 const uint8_t PERF_RACK = 14;
 const uint8_t PERF_USER = 18;
 const uint8_t FLOW = 20;
+const uint8_t PERF_LOOPER = 24;
+// perfLooper's stateT, 160 x 38 less its border: the largest fitted font
+// that fits (looper.cpp).
+const uint16_t LOOPER_STATE_W = 156;
+const uint16_t LOOPER_STATE_H = 37;
 
 // The box of a tile whose text is fitted (nextion_fonts.h): its width, its
 // height, and the height of each of two lines (0: one line only). Width 0:
@@ -46,8 +51,11 @@ Box fittedBox(uint8_t page, const std::string &name) {
   if (page == 14 && tile) {
     return {FIT_RACK_TILE_W, FIT_RACK_TILE_H, 0};
   }
-  if (page == 18 && tile) {
+  if ((page == 18 || page == PERF_LOOPER) && tile) {
     return {FIT_VIEW_TILE_W, FIT_VIEW_TILE_H, FIT_VIEW_LINE_H};
+  }
+  if (page == PERF_LOOPER && name == "statet") {
+    return {LOOPER_STATE_W, LOOPER_STATE_H, 0};
   }
   return {0, 0, 0};
 }
@@ -99,19 +107,23 @@ const TextLimit TEXT_LIMITS[] = {
     {18, "viewt", 12},   {18, "learnt", 32},  {4, "namp", 24},
     {4, "nama", 24},     {4, "namb", 24},     {19, "topf#", 16},
     {19, "tgtt", 14},    {20, "b#", 8},       {20, "hint", 24},
+    {24, "fs#", 16},     {24, "statet", 16},  {24, "timet", 16},
 };
 
-// Texts in the smallest fitted font (dinc24) that must fit their component's
-// width, less its border: page, name, pixels. viewT only while it has that
-// font (the NAMplifire view).
+// Texts in a fitted font of their own that must fit their component's
+// width, less its border: page, name, pixels, the font (its place in
+// FIT_FONTS). viewT only while it has that font (the NAMplifire view).
 struct TextWidth {
   uint8_t page;
   const char *name;
   unsigned width;
+  uint8_t font;
 };
 const TextWidth SMALL_FONT_WIDTHS[] = {
-    {PERF_USER, "learnt", 196},
-    {PERF_USER, "viewt", 96},
+    {PERF_USER, "learnt", 196, 0},
+    {PERF_USER, "viewt", 96, 0},
+    // perfLooper's timeT keeps its design font, dinc31.
+    {PERF_LOOPER, "timet", 132, 1},
 };
 
 // What the load code of a page does with `simPartsStartHidden`: hides
@@ -296,7 +308,7 @@ void Display::load(uint8_t page) {
     }
   }
   if (page == MAIN || page == PERF_LOOPS || page == PERF_RACK ||
-      page == PERF_USER) {
+      page == PERF_USER || page == PERF_LOOPER) {
     sysValues[1] = page;
   }
   if (page == PERF_USER) {
@@ -400,11 +412,11 @@ void Display::checkText(const std::string &name, const std::string &value,
             command);
     }
   }
-  const NextionFitFont &small = FIT_FONTS[0];
   for (const TextWidth &limit : SMALL_FONT_WIDTHS) {
     if (limit.page != shown || wanted != limit.name) {
       continue;
     }
+    const NextionFitFont &small = FIT_FONTS[limit.font];
     if (wanted == "viewt" && attr(name + ".font") != std::to_string(small.id)) {
       continue;
     }

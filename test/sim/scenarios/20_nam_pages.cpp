@@ -45,16 +45,16 @@ SCENARIO("nam pages: a NAM message, from LOAD to TOGGLE, and its summary") {
   p.touch(MESSAGE_OMNI);
   CHECK_EQ(p.display.text("omniT"), "PRESET +");
   CHECK_EQ(p.display.text("numT"), "-");
-  // A block by its on switch: the first that has one, then the others that
-  // have one.
+  // A block by its on switch: the first that has one (the Drop, since table
+  // 1.5), then the others that have one.
   p.touch(MESSAGE_OMNI);
   CHECK_EQ(p.display.text("omniT"), "BLOCK OFF");
   CHECK_EQ(p.display.text("numL"), "BLOCK");
-  CHECK_EQ(p.display.text("numT"), "GATE");
+  CHECK_EQ(p.display.text("numT"), "DROP");
   step(p, MESSAGE_NUM_P);
-  CHECK(p.display.text("numT") != "GATE");
+  CHECK(p.display.text("numT") != "DROP");
   step(p, MESSAGE_NUM_M);
-  CHECK_EQ(p.display.text("numT"), "GATE");
+  CHECK_EQ(p.display.text("numT"), "DROP");
   // A parameter: the three tiles in the place of the steppers.
   p.touch(MESSAGE_OMNI); // BLOCK ON
   p.touch(MESSAGE_OMNI); // BLOCK TGL
@@ -68,7 +68,7 @@ SCENARIO("nam pages: a NAM message, from LOAD to TOGGLE, and its summary") {
   CHECK(!p.display.visible("chanP"));
   CHECK_EQ(p.display.text("numL"), "PARAMETER");
   CHECK_EQ(p.display.text("valL"), "VALUE");
-  CHECK_EQ(p.display.text("namP"), "NOISE GATE ON");
+  CHECK_EQ(p.display.text("namP"), "DROP ON");
   CHECK_EQ(p.display.text("namA"), "OFF");
   CHECK_EQ(p.display.text("namB"), "-");
   p.touch(MESSAGE_OMNI);
@@ -125,7 +125,7 @@ SCENARIO("nam pages: a view's slot has the NAMplifire's three kinds; a NAM block
   // Without the link there is nothing to pick with.
   CHECK(!p.display.visible("pickBtn"));
   CHECK_EQ(p.fram()[layout::VIEWS], LINK_NAM_BLOCK);
-  CHECK_EQ(p.fram()[layout::VIEWS + 1], 0); // the gate, the first block
+  CHECK_EQ(p.fram()[layout::VIEWS + 1], 0); // the Drop, the first block
   p.touch(ASSIGN_MOM);
   CHECK_EQ(p.display.attr("mom.picc"), std::to_string(PIC_GEN_ASSIGN_SHEET_LIT));
   CHECK_EQ(p.fram()[layout::VIEWS], LINK_NAM_BLOCK | LINK_MOMENTARY);

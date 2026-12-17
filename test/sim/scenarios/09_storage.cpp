@@ -47,8 +47,9 @@ static const char *const DEFAULT_SETTINGS =
     "taeCc 50 51 52 53 54 55 56 pairs 1";
 static const char *const DEFAULT_VIEW_1 = "04 00 04 01 04 02 04 03 01 00 01 01 01 02 01 03";
 // The NAMplifire view as it starts: Preset -, Preset +, then the blocks
-// Comp (2), Drive (5), Mod (18), Delay (27), Reverb (28) and Tuner (43).
-static const char *const DEFAULT_NAM_VIEW = "08 00 08 01 06 02 06 05 06 12 06 1B 06 1C 06 2B";
+// Comp (3), Drive (6), Mod (19), Delay (28), Reverb (29) and Tuner (44), as
+// the NAMplifire's table 1.5 numbers them (the Drop is block 0).
+static const char *const DEFAULT_NAM_VIEW = "08 00 08 01 06 03 06 06 06 13 06 1C 06 1D 06 2C";
 
 static std::string viewBytes(Pedal &p, uint8_t view) {
   const uint8_t *bytes = p.fram() + layout::VIEWS + 16 * view;
@@ -59,7 +60,7 @@ static void checkFreshPedal(Pedal &p) {
   CHECK_EQ(marker(p, layout::STATE_FORMAT), "TCS1");
   CHECK_EQ(marker(p, layout::SETTINGS), "TSE3");
   CHECK_EQ(marker(p, layout::LINKS_FORMAT), "TLK1");
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW2");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
   CHECK_EQ(settingsText(p.settings()), DEFAULT_SETTINGS);
   CHECK_EQ(settingsText(storedSettings(p)), DEFAULT_SETTINGS);
   CHECK_EQ(stateText(p.state()),
@@ -155,7 +156,7 @@ static void checkMigratedFrom11(Pedal &p) {
            "00 00 00 00 00 00 00 00 owners 00 00 00 00 12 00 00 00 00 mode 0 "
            "rackPage 0 rackToggle 0/0 previous 0");
   CHECK_EQ(marker(p, layout::LINKS_FORMAT), "TLK1");
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW2");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
   for (int i = 0; i < 256; i++) {
     if (p.fram()[layout::LINKS + i]) {
       simFail(__FILE__, __LINE__, "a link is stored at " + std::to_string(i / 2));

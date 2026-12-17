@@ -56,6 +56,8 @@ bool isLinkOn(Link link);
 // DOWN" (a function), "DELAY", "012 CLEAN" (the NAMplifire's, numbered
 // 1-128), "PRESET UP", "-". Not escaped.
 void linkTargetText(Link link, char *text);
+// A NAM_FUNCTION as the assign page names it: "PRESET UP", "RESTART+DUB".
+const char *namFunctionName(uint8_t function);
 // A NAMplifire block as its tile shows it: "DELAY", "NOISE GATE".
 void namBlockLabel(uint8_t block, char *text, size_t size);
 

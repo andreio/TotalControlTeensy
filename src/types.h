@@ -128,8 +128,11 @@ enum FOOTSWITCH_MODE : byte {
   VIEW_2_MODE,
   VIEW_3_MODE,
   NAM_MODE, // the NAMplifire view (page perfUser): its slots may be NAM links
+  // The Looper view (page perfLooper, looper.h): the NAMplifire's looper.
+  // Not a user view: its switches are fixed.
+  LOOPER_MODE,
 };
-const uint8_t FOOTSWITCH_MODE_COUNT = 7;
+const uint8_t FOOTSWITCH_MODE_COUNT = 8;
 // Views 1-3 and the NAMplifire view.
 const uint8_t VIEW_COUNT = 4;
 const uint8_t VIEW_SLOTS = 8; // one per footswitch

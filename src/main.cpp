@@ -1,3 +1,4 @@
+#include "looper.h"
 #include "midi_io.h"
 #include "nam_actions.h"
 #include "nextion_main.h"
@@ -50,6 +51,7 @@ void loop() {
   processNextionRepeat();
   processPerfUser();
   namTick(millis()); // the NAMplifire's state and learn, also without a link
+  looperTick(millis()); // the Looper view: the looper's state while it shows
   processTap();
   processClock();
 #ifdef AMPLIFIRE_LINK
