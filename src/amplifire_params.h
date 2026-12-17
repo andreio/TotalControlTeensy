@@ -1831,7 +1831,7 @@ inline constexpr Param kParams[kParamCount] = {
     {"looper.on", "On", 0x23ea, 45, Type::Switch, Taper::Lin, 0, 0, 1, 0, 1.0f, "", nullptr, 0, "On", "On", 0, nullptr, -1, 0},
     {"looper.pos", "Position", 0x4749, 45, Type::Enum, Taper::Lin, 0, 0, 1, 1, 1.0f, "", kValues71, 2, "Position", "Positio", 0, kValues71, -1, 0},
     {"looper.level", "Level", 0x3d64, 45, Type::Value, Taper::Lin, 1, -600, 60, 0, 0.1f, "dB", nullptr, 0, "Level", "Level", 0, nullptr, -1, 0},
-    {"looper.rate", "Rate", 0xc859, 45, Type::Enum, Taper::Lin, 0, 0, 1, 0, 1.0f, "", kValues72, 2, "Rate", "Rate", 2, kValues72, -1, 0},
+    {"looper.rate", "Rate", 0xc859, 45, Type::Enum, Taper::Lin, 0, 0, 1, 0, 1.0f, "", kValues72, 2, "Rate", "Rate", 0, kValues72, -1, 0},
     {"looper.mono", "Channels", 0x7719, 45, Type::Enum, Taper::Lin, 0, 0, 1, 0, 1.0f, "", kValues73, 2, "Channels", "Channel", 0, kValues73, -1, 0},
     {"looper.comp", "Switch delay", 0xb4f7, 45, Type::Value, Taper::Lin, 0, 0, 60, 4, 1.0f, "ms", nullptr, 0, "SwDelay", "SwDelay", 1, nullptr, -1, 0},
     {"looper.cmd", "Command", 0x6585, 45, Type::Enum, Taper::Lin, 0, 0, 7, 0, 1.0f, "", kValues74, 8, "Command", "Command", 0, kValues74, -1, 0},
