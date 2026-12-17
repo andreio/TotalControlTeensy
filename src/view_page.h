@@ -28,5 +28,12 @@ void processPerfUser();
 // A page that is not the view's, nor one that sets its slots, shows: Edit
 // is off.
 void closeViewEdit();
+// Edit, which perfLooper has too: there a touch on switch 2-4's tile
+// assigns that slot of the Looper view.
+bool isViewEditing();
+void flipViewEdit();
+// The assign page for a slot of a view (0-3, or LOOPER_VIEW), from the page
+// that Back returns to.
+void assignViewSlot(uint8_t view, uint8_t slot, uint8_t returnPage);
 // A view was written from outside (SysEx).
 void onViewWritten(uint8_t view);

@@ -279,10 +279,10 @@ static void onPageShown(uint8_t page, uint8_t previous) {
   }
   // The view's Edit lasts over the pages that set its slots. From a pick
   // the way back is assign: the view right after a pick is Home, which ends
-  // it as any other page does.
-  if ((page != PERF_USER_PAGE && page != ASSIGN_PAGE &&
-       !isPickingPage(page)) ||
-      (page == PERF_USER_PAGE && isPickingPage(previous))) {
+  // it as any other page does. The Looper view's page has Edit too.
+  bool viewPage = page == PERF_USER_PAGE || page == PERF_LOOPER_PAGE;
+  if ((!viewPage && page != ASSIGN_PAGE && !isPickingPage(page)) ||
+      (viewPage && isPickingPage(previous))) {
     closeViewEdit();
   }
   // Whichever page the user leaves a preset or a rack preset for, main or

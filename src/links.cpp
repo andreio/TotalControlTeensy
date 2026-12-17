@@ -1,6 +1,7 @@
 #include "links.h"
 #include "amplifire_params.h"
 #include "flow.h"
+#include "looper.h"
 #include "nam_actions.h"
 #include "nextion_fonts.h"
 #include "pedal_state.h"
@@ -28,7 +29,7 @@ static const char *const NAM_FUNCTION_TILES[NAM_FUNCTION_COUNT] = {
     "RESTART\\r+DUB", "LOOP\\rUNDO", "LOOP\\rCLEAR"};
 
 static Link presetLinks[PRESET_COUNT];
-static View views[VIEW_COUNT];
+static View views[STORED_VIEWS];
 
 const char *namFunctionName(uint8_t function) {
   return function < NAM_FUNCTION_COUNT ? NAM_FUNCTION_NAMES[function] : "-";
@@ -75,6 +76,18 @@ static Link checkLink(Link link, uint8_t lastType) {
   return link;
 }
 
+// A slot of a view, as checkLink has it. The Looper view's slots are
+// switches 2-4, each a NAMplifire block or preset; its other switches are
+// fixed (looper.h) and keep no slot.
+static Link checkSlot(uint8_t view, uint8_t slot, Link link) {
+  if (view == LOOPER_VIEW &&
+      (!isLooperSlot(slot) ||
+       (link.type != LINK_NAM_BLOCK && link.type != LINK_NAM_PRESET))) {
+    return Link();
+  }
+  return checkLink(link, LINK_NAM_FUNCTION);
+}
+
 Link linkOfBytes(uint8_t type, uint8_t target) {
   Link link;
   uint8_t kind = type & ~LINK_MOMENTARY;
@@ -98,8 +111,10 @@ static void clearPresetLinks() {
   writePresetLinks(presetLinks);
 }
 
+// View 1, empty Views 2 and 3, the NAMplifire view as it starts, and empty
+// Looper slots.
 static void setDefaultViews() {
-  for (uint8_t view = 0; view < VIEW_COUNT; view++) {
+  for (uint8_t view = 0; view < STORED_VIEWS; view++) {
     for (uint8_t slot = 0; slot < VIEW_SLOTS; slot++) {
       views[view][slot] = Link();
     }
@@ -123,9 +138,9 @@ void loadLinks() {
   for (uint8_t i = 0; i < PRESET_COUNT; i++) {
     presetLinks[i] = checkLink(presetLinks[i], LINK_RACK);
   }
-  for (uint8_t view = 0; view < VIEW_COUNT; view++) {
+  for (uint8_t view = 0; view < STORED_VIEWS; view++) {
     for (uint8_t slot = 0; slot < VIEW_SLOTS; slot++) {
-      views[view][slot] = checkLink(views[view][slot], LINK_NAM_FUNCTION);
+      views[view][slot] = checkSlot(view, slot, views[view][slot]);
     }
   }
 }
@@ -156,23 +171,23 @@ void setPresetLink(uint8_t index, Link link) {
 // User views
 
 Link viewSlot(uint8_t view, uint8_t slot) {
-  return view < VIEW_COUNT && slot < VIEW_SLOTS ? views[view][slot] : Link();
+  return view < STORED_VIEWS && slot < VIEW_SLOTS ? views[view][slot] : Link();
 }
 
 void setViewSlot(uint8_t view, uint8_t slot, Link link) {
-  if (view >= VIEW_COUNT || slot >= VIEW_SLOTS) {
+  if (view >= STORED_VIEWS || slot >= VIEW_SLOTS) {
     return;
   }
-  views[view][slot] = checkLink(link, LINK_NAM_FUNCTION);
+  views[view][slot] = checkSlot(view, slot, link);
   writeView(view, views[view]);
 }
 
 void setView(uint8_t view, const View slots) {
-  if (view >= VIEW_COUNT) {
+  if (view >= STORED_VIEWS) {
     return;
   }
   for (uint8_t slot = 0; slot < VIEW_SLOTS; slot++) {
-    views[view][slot] = checkLink(slots[slot], LINK_NAM_FUNCTION);
+    views[view][slot] = checkSlot(view, slot, slots[slot]);
   }
   writeView(view, views[view]);
 }

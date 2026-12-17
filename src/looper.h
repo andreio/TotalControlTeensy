@@ -35,13 +35,20 @@ void looperClear();
 void looperClearHeld(bool held);
 
 // ---- the view -----------------------------------------------------------------
+// Switches 2-4 are slots, set as a view's are (EDIT, then a tile: the assign
+// page), each a NAMplifire preset or block or nothing; kept as the fifth
+// view, LOOPER_VIEW (links.h).
+inline bool isLooperSlot(uint8_t slot) { return slot >= 1 && slot <= 3; }
 // What a switch (0-7) of the Looper view is: 1 Loop clear, 5 Loop, 6 Loop
-// stop, 7 Loop restart+dub, 8 Loop undo (LINK_NAM_FUNCTION); 2-4 nothing.
+// stop, 7 Loop restart+dub, 8 Loop undo (LINK_NAM_FUNCTION); 2-4 their slots.
 Link looperViewSlot(uint8_t slot);
+// The NAMplifire's state that the slots show changed: drawn again.
+void looperSlotsChanged();
 // Page perfLooper has loaded: everything is drawn.
 void showPerfLooperPage();
 // A tile does what its switch does on a short press (CLEAR needs a hold:
-// none); the state goes on in the flow, as viewT on the other view pages.
+// none), or with EDIT on assigns a slot (2-4); the state goes on in the flow,
+// as viewT on the other view pages; EDIT as on perfUser.
 void onPerfLooperTouch(uint8_t id, bool pressed);
 
 // ---- the link -----------------------------------------------------------------

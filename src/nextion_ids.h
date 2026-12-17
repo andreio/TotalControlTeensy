@@ -697,7 +697,8 @@ enum NEXTION_PERF_LOOPER_IDS {
   PERF_LOOPER_STATE_T = 9,
   PERF_LOOPER_POS_BAR = 10,
   PERF_LOOPER_TIME_T = 11,
-  PERF_LOOPER_MENU = 12
+  PERF_LOOPER_MENU = 12,
+  PERF_LOOPER_EDIT = 13
 };
 
 // Pictures (the numbers pic and picc attributes take)

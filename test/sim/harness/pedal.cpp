@@ -633,7 +633,7 @@ void Pedal::storeLink(uint8_t index, uint8_t type, uint8_t target,
 void Pedal::storeSlot(uint8_t view, uint8_t slot, uint8_t type, uint8_t target,
                       bool momentary) {
   needOff(running());
-  if (!hasMarker(layout::VIEWS_FORMAT, "TVW3")) {
+  if (!hasMarker(layout::VIEWS_FORMAT, "TVW4")) {
     fprintf(stderr, "sim: storeSlot needs factory() first\n");
     exit(2);
   }

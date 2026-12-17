@@ -23,9 +23,9 @@ const uint8_t PERF_RACK = 14;
 const uint8_t PERF_USER = 18;
 const uint8_t FLOW = 20;
 const uint8_t PERF_LOOPER = 24;
-// perfLooper's stateT, 160 x 38 less its border: the largest fitted font
+// perfLooper's stateT, 146 x 38 less its border: the largest fitted font
 // that fits (looper.cpp).
-const uint16_t LOOPER_STATE_W = 156;
+const uint16_t LOOPER_STATE_W = 142;
 const uint16_t LOOPER_STATE_H = 37;
 
 // The box of a tile whose text is fitted (nextion_fonts.h): its width, its

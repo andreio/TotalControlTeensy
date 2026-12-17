@@ -25,16 +25,18 @@ const uint32_t SETTINGS_ADDRESS = 22000;
 const uint32_t PRESET_LINKS_FORMAT_ADDRESS = 23000;
 const uint32_t PRESET_LINKS_ADDRESS = 23004;
 const uint32_t PRESET_LINKS_FORMAT = 0x314b4c54; // "TLK1"
-// The views: 4 views of 8 slots of 2 bytes (type, target), 23504-23567:
-// Views 1-3, then the NAMplifire view. "TVW1" marked the 3 views of the
-// firmware before it, 23504-23551; "TVW2" the four of firmware 1.4, whose
-// NAMplifire blocks are numbered as the NAMplifire's table 1.4 does; "TVW3"
-// (firmware 1.5) numbers them as table 1.5, which put the Drop in front.
+// The views: 5 views of 8 slots of 2 bytes (type, target), 23504-23583:
+// Views 1-3, the NAMplifire view, then the Looper view's slots (23568-23583).
+// "TVW1" marked the 3 views of the firmware before the NAMplifire view,
+// 23504-23551; "TVW2" the four of firmware 1.4, whose NAMplifire blocks are
+// numbered as the NAMplifire's table 1.4 does; "TVW3" the same four with
+// table 1.5's numbers (the Drop in front); "TVW4" those and the Looper's.
 const uint32_t VIEWS_FORMAT_ADDRESS = 23500;
 const uint32_t VIEWS_ADDRESS = 23504;
-const uint32_t VIEWS_FORMAT = 0x33575654;        // "TVW3"
+const uint32_t VIEWS_FORMAT = 0x34575654;         // "TVW4"
+const uint32_t FOUR_VIEWS_FORMAT = 0x33575654;    // "TVW3"
 const uint32_t NAM_1_4_VIEWS_FORMAT = 0x32575654; // "TVW2"
-const uint32_t THREE_VIEWS_FORMAT = 0x31575654;  // "TVW1"
+const uint32_t THREE_VIEWS_FORMAT = 0x31575654;   // "TVW1"
 const uint8_t THREE_VIEWS = 3;
 // The view flow: how many views (1-8), then 8 views, 23604-23612.
 const uint32_t FLOW_FORMAT_ADDRESS = 23600;
@@ -53,7 +55,7 @@ static_assert(PEDAL_STATE_ADDRESS + sizeof(PedalState) <=
 static_assert(PRESET_LINKS_ADDRESS + sizeof(Link) * PRESET_COUNT <=
                   VIEWS_FORMAT_ADDRESS,
               "The preset links reach the user views");
-static_assert(VIEWS_ADDRESS + sizeof(View) * VIEW_COUNT <= FLOW_FORMAT_ADDRESS,
+static_assert(VIEWS_ADDRESS + sizeof(View) * STORED_VIEWS <= FLOW_FORMAT_ADDRESS,
               "The views reach the view flow");
 
 static Adafruit_FRAM_SPI fram = Adafruit_FRAM_SPI(FRAM_CS);
@@ -261,33 +263,39 @@ void writePresetLink(uint8_t index, const Link *link) {
   writeFram(PRESET_LINKS_ADDRESS + sizeof(Link) * index, link, sizeof(Link));
 }
 
-// The 3 views of an older firmware keep their slots; the NAMplifire view
-// comes after them, as it starts. The views of firmware 1.4 keep theirs, a
-// NAMplifire block renumbered (namBlocksFrom14).
+// The views of an older firmware keep every slot they had, once read in its
+// own way: the 3 views of TVW1 get the NAMplifire view as it starts, the
+// four of TVW2 their NAMplifire blocks renumbered (namBlocksFrom14), those of
+// TVW3 nothing more. Then they are written as TVW4, with empty Looper slots
+// (the FRAM there was never written before).
 bool readViews(View *views) {
   if (hasFormat(VIEWS_FORMAT_ADDRESS, VIEWS_FORMAT)) {
-    readFram(VIEWS_ADDRESS, views, sizeof(View) * VIEW_COUNT);
+    readFram(VIEWS_ADDRESS, views, sizeof(View) * STORED_VIEWS);
     return true;
   }
-  if (hasFormat(VIEWS_FORMAT_ADDRESS, NAM_1_4_VIEWS_FORMAT)) {
+  if (hasFormat(VIEWS_FORMAT_ADDRESS, FOUR_VIEWS_FORMAT) ||
+      hasFormat(VIEWS_FORMAT_ADDRESS, NAM_1_4_VIEWS_FORMAT)) {
     readFram(VIEWS_ADDRESS, views, sizeof(View) * VIEW_COUNT);
-    for (uint8_t view = 0; view < VIEW_COUNT; view++) {
-      namBlocksFrom14(views[view]);
+    if (hasFormat(VIEWS_FORMAT_ADDRESS, NAM_1_4_VIEWS_FORMAT)) {
+      for (uint8_t view = 0; view < VIEW_COUNT; view++) {
+        namBlocksFrom14(views[view]);
+      }
     }
-    writeViews(views);
-    return true;
-  }
-  if (!hasFormat(VIEWS_FORMAT_ADDRESS, THREE_VIEWS_FORMAT)) {
+  } else if (hasFormat(VIEWS_FORMAT_ADDRESS, THREE_VIEWS_FORMAT)) {
+    readFram(VIEWS_ADDRESS, views, sizeof(View) * THREE_VIEWS);
+    namDefaultView(views[NAM_VIEW]);
+  } else {
     return false;
   }
-  readFram(VIEWS_ADDRESS, views, sizeof(View) * THREE_VIEWS);
-  namDefaultView(views[NAM_VIEW]);
+  for (uint8_t slot = 0; slot < VIEW_SLOTS; slot++) {
+    views[LOOPER_VIEW][slot] = Link();
+  }
   writeViews(views);
   return true;
 }
 
 void writeViews(const View *views) {
-  writeFram(VIEWS_ADDRESS, views, sizeof(View) * VIEW_COUNT);
+  writeFram(VIEWS_ADDRESS, views, sizeof(View) * STORED_VIEWS);
   writeFram(VIEWS_FORMAT_ADDRESS, &VIEWS_FORMAT, sizeof(VIEWS_FORMAT));
 }
 

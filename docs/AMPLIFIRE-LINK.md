@@ -245,7 +245,10 @@ table can shift: the NAMplifire's table 1.5 put the Drop in front as block 0 (an
 so every block of table 1.4 is one higher (comp 2 -> 3, delay 27 -> 28, tuner 43 -> 44). Since
 Total Control 1.5 the marker is `TVW3` (blocks numbered as table 1.5, as the web editor of
 2026-12-17 numbers them too); views behind `TVW2` (firmware 1.4, table 1.4) have each NAMplifire
-block slot moved one up once, at power-on, and are written back behind `TVW3`. A Total Control that
+block slot moved one up once, at power-on, and are written back. Since the Looper view's slots
+(the second round of 1.5) the views are five, 23504-23583, behind `TVW4`: views behind `TVW3` are
+read as they are (no second move), those behind `TVW2` moved as above, those behind `TVW1` get
+the NAMplifire view as it starts; each then gets empty Looper slots and is written behind `TVW4`. A Total Control that
 ran a build with table 1.5 but the marker `TVW2` (origin/main from 5b4f141 to bd7c4a9, 2026-12-17)
 and had NAMplifire block slots set with it would have those moved one too far.
 
@@ -310,8 +313,8 @@ any view. The firmware's side is `src/looper.{h,cpp}`; it goes over the same sea
 ### The Looper view
 
 `FOOTSWITCH_MODE` 7 (`LOOPER_MODE`, LOOPER), on a page of its own, `perfLooper` (24;
-`display/FIRMWARE-INTERFACE.md`). Not a user view: its switches are fixed, and are the NAM
-functions below.
+`display/FIRMWARE-INTERFACE.md`). Not a user view: its switches 1 and 5-8 are fixed, and are the
+NAM functions below; 2-4 are slots of a NAMplifire preset or block (below, "Its slots").
 
 | Switch | Tile | Does |
 |---|---|---|
@@ -320,11 +323,11 @@ functions below.
 | 7 | RESTART+DUB | the loop again from its start, overdubbing: `looper.cmd` Stop, Play (from the start), Rec/Dub (PLAY -> DUB), each sent when the one before is acknowledged, at once. Only while a loop plays, overdubs (or waits on a provisional press) or is stopped; nothing while empty or recording, or while one is on its way |
 | 8 | UNDO / REDO | `looper.cmd` Undo/Redo |
 | 1 | CLEAR | `looper.cmd` Clear, once held 0.6 s (from the switch going down); lit while held |
-| 2-4 | (nothing) | |
+| 2-4 | a slot | a NAMplifire preset (loaded) or block (toggled; momentary if set so), or empty (nothing) |
 
 - **Pairs.** 5 + 6 (back in the flow; held: Presets) and 7 + 8 (forward; held: the flow editor)
   are as in every view, so 5-8 wait the 50 ms pair window before they act. 1 + 2 and 2 + 3 have no
-  job here (switch 1 is CLEAR, 2-4 nothing): they are off, and switch 1 acts without the window.
+  job here (switch 1 is CLEAR, 2-4 slots): they are off, and switches 1-4 act without the window.
 - **Entering the view** (and a link that becomes ready while it shows): `looper.on` is read
   (GETN) and set to 1 when it is 0, as the NAMplifire's own Looper footswitch mode does.
 - **The state**: request LOOPER (32) about 10 times a second while the view shows and the link is
@@ -347,6 +350,19 @@ functions below.
   as before (VIEW 3 twice), and both AmpliFIRE views are behind the one tile. A Mode message can
   name it (7, `VIEW LOOPER`), made on the pedal's own message page: the web editor of 2026-12-17
   lists the modes 0-6 only.
+
+### Its slots
+
+Switches 2-4 (decided 2026-12-17, the second round of 1.5): each a NAMplifire preset or a
+NAMplifire block, or empty, with the user views' machinery: a `Link` of `LINK_NAM_PRESET` or
+`LINK_NAM_BLOCK` (a block may be momentary), kept as a fifth view (`LOOPER_VIEW`; only its slots
+1-3 count, any other slot or type is stored empty). They are set on the pedal as a user view's
+slots are: EDIT on the page (`edit`), then a touch on the tile opens `assign`, which offers NONE,
+NAM BLOCK and NAM PRESET only (LOOP, RACK and the rest hidden); PICK picks from the NAMplifire's
+pages with the link. They act at once (no pair window here), a touch on the tile as a tap; the
+tiles are drawn as a user view's NAMplifire tiles: the block's name, lit while it is on; the
+preset as `012 LEAD`, lit while it is the pedal's; an empty slot dark and without text. The web
+editor neither reads nor writes them (SysEx views stay 0-3).
 
 ### The loop functions
 

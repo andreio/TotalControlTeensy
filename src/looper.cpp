@@ -1,6 +1,7 @@
 #include "looper.h"
 #include "amplifire_params.h"
 #include "flow.h"
+#include "links.h"
 #include "nam_actions.h"
 #include "nam_link.h"
 #include "nextion_fonts.h"
@@ -8,6 +9,7 @@
 #include "pedal_state.h"
 #include "tile_text.h"
 #include "ui.h"
+#include "view_page.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -62,9 +64,9 @@ static const uint8_t VIEW_FUNCTIONS[VIEW_SLOTS] = {
     NAM_FUNCTION_LOOP_RESTART_DUB, NAM_FUNCTION_LOOP_UNDO};
 
 // The strip: stateT in the largest fitted font in which its text fits
-// (160 x 38 less the border: 156 x 37); timeT in its own font (dinc31),
+// (146 x 38 less the border: 142 x 37); timeT in its own font (dinc31),
 // where "9:59.9 / 9:59.9" is 131 px of its 132.
-const uint16_t STATE_W = 156;
+const uint16_t STATE_W = 142;
 const uint16_t STATE_H = 37;
 const size_t STATE_TEXT_SIZE = 17; // stateT and timeT hold 16 characters
 // Text colours (RGB565): the theme's danger and warning, as the tiles.
@@ -277,6 +279,9 @@ void looperOnLinkState() {
 // ---- the view --------------------------------------------------------------------
 
 Link looperViewSlot(uint8_t slot) {
+  if (isLooperSlot(slot)) {
+    return viewSlot(LOOPER_VIEW, slot);
+  }
   Link link;
   if (slot < VIEW_SLOTS && VIEW_FUNCTIONS[slot] != NO_FUNCTION) {
     link.type = LINK_NAM_FUNCTION;
@@ -302,6 +307,7 @@ static char drawnState[STATE_TEXT_SIZE];
 static uint16_t drawnStateColour = 0;
 static char drawnTime[STATE_TEXT_SIZE];
 static uint8_t drawnBar = 0;
+static bool drawnEdit = false;
 static bool drawnValid = false;
 
 static void drawTile(uint8_t slot, const char *text, uint8_t picture,
@@ -359,8 +365,15 @@ static void drawTiles() {
            clearHeld ? PIC_GEN_PERF_LOOPER_SHEET_LIT
                      : PIC_GEN_PERF_LOOPER_SHEET_NORMAL,
            text);
+  // The slots as a user view's NAMplifire tiles: the block lit while it is
+  // on, the preset while it is the pedal's; an empty one dark.
   for (uint8_t slot = 1; slot < 4; slot++) {
-    drawTile(slot, "", PIC_GEN_PERF_LOOPER_SHEET_NORMAL, NEXTION_TEXT_COLOR);
+    Tile tile;
+    linkTile(viewSlot(LOOPER_VIEW, slot), &tile);
+    drawTile(slot, tile.text,
+             tile.lit ? PIC_GEN_PERF_LOOPER_SHEET_LIT
+                      : PIC_GEN_PERF_LOOPER_SHEET_NORMAL,
+             NEXTION_TEXT_COLOR);
   }
   drawTile(4, "LOOP", loopPicture(), text);
   drawTile(5, "STOP", PIC_GEN_PERF_LOOPER_SHEET_NORMAL,
@@ -476,11 +489,24 @@ static void drawStrip() {
   }
 }
 
+// EDIT, lit while it is on (local: dark as the page loads).
+static void drawEdit() {
+  bool on = isViewEditing();
+  if (!drawnValid || on != drawnEdit) {
+    drawnEdit = on;
+    NEXTION_PRINT("edit.picc=%d", on ? PIC_GEN_PERF_LOOPER_SHEET_LIT
+                                     : PIC_GEN_PERF_LOOPER_SHEET_NORMAL);
+  }
+}
+
 static void drawLooperPage() {
   drawTiles();
   drawStrip();
+  drawEdit();
   drawnValid = true;
 }
+
+void looperSlotsChanged() { dirty = true; }
 
 void showPerfLooperPage() {
   if (!viewShows()) {
@@ -498,8 +524,22 @@ void onPerfLooperTouch(uint8_t id, bool pressed) {
   }
   if (id == PERF_LOOPER_STATE_T) {
     showNextView();
+  } else if (id == PERF_LOOPER_EDIT) {
+    flipViewEdit();
+    drawEdit();
   } else if (id >= PERF_LOOPER_FS0 && id <= PERF_LOOPER_FS7) {
-    Link slot = looperViewSlot(id - PERF_LOOPER_FS0);
+    uint8_t index = id - PERF_LOOPER_FS0;
+    // With EDIT on a slot's tile opens the assign page; the fixed ones are
+    // no slots, and do nothing meanwhile.
+    if (isViewEditing()) {
+      if (isLooperSlot(index)) {
+        assignViewSlot(LOOPER_VIEW, index, PERF_LOOPER_PAGE);
+      }
+      return;
+    }
+    // A momentary block is toggled: a touch has no hold.
+    Link slot = looperViewSlot(index);
+    slot.momentary = 0;
     namLinkPressed(slot);
     namLinkReleased(slot);
   }

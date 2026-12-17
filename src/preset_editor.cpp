@@ -302,7 +302,7 @@ static void askRevertPreset() {
 static void openLink() {
   char label[PRESET_LABEL_SIZE];
   presetLabel(editIndex, label);
-  openAssign(&editLink, false, label, PRESET_PAGE, markPresetEdited);
+  openAssign(&editLink, ASSIGN_LINK_TYPES, label, PRESET_PAGE, markPresetEdited);
 }
 
 void onPresetTouch(uint8_t id, bool pressed) {

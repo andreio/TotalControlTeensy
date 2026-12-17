@@ -9,6 +9,7 @@
 #include <amplifire_params.h>
 #include <cstdio>
 #include <cstring>
+#include <map>
 
 // looper.cmd's values, as the schema numbers them.
 enum { CMD_PRESS = 1, CMD_RELEASE, CMD_REC_DUB, CMD_PLAY, CMD_STOP, CMD_UNDO, CMD_CLEAR };
@@ -49,7 +50,39 @@ struct FakeLooper {
   uint16_t position = 0;
   int16_t on = 1;
   bool hasRequest = true;
+  // The other parameters (0 when not set), for the slots' blocks. Presets
+  // load, and have no names.
+  std::map<uint16_t, int16_t> values;
 };
+
+static uint16_t param(const char *id) {
+  for (uint16_t i = 0; i < afp::kParamCount; i++) {
+    if (!strcmp(afp::kParams[i].id, id)) {
+      return i;
+    }
+  }
+  fprintf(stderr, "sim: no parameter %s\n", id);
+  exit(2);
+}
+
+static uint8_t block(const char *id) {
+  for (uint8_t i = 0; i < afp::kBlockCount; i++) {
+    if (!strcmp(afp::kBlocks[i].id, id)) {
+      return i;
+    }
+  }
+  fprintf(stderr, "sim: no block %s\n", id);
+  exit(2);
+}
+
+static std::string viewBytes(Pedal &p, uint8_t view) {
+  const uint8_t *bytes = p.fram() + layout::VIEWS + 16 * view;
+  return hex(std::vector<uint8_t>(bytes, bytes + 16));
+}
+
+static std::string marker(Pedal &p, uint32_t address) {
+  return std::string((const char *)p.fram() + address, 4);
+}
 
 static std::vector<std::string> items(const std::string &list) {
   std::vector<std::string> out;
@@ -103,8 +136,30 @@ static void answer(Pedal &p, FakeLooper &looper, const std::string &request,
     looper.on = 1;
     p.namReply(0, {1, 0}, runMs);
   } else {
-    // looper.cmd: taken, and None again.
-    p.namReply(0, {0, 0}, runMs);
+    char op[8] = "";
+    int a = 0, b = 0;
+    sscanf(request.c_str(), "%7s %d %d", op, &a, &b);
+    std::string name = op;
+    std::vector<uint8_t> data;
+    if (name == "GETN") {
+      for (int k = 0; k < b; k++) {
+        uint16_t value = (uint16_t)looper.values[a + k];
+        data.push_back((uint8_t)value);
+        data.push_back((uint8_t)(value >> 8));
+      }
+    } else if (name == "SET" && a != afp::P_LOOPER_CMD) {
+      looper.values[a] = (int16_t)b;
+      data = {(uint8_t)b, (uint8_t)((uint16_t)b >> 8)};
+    } else if (name == "LIST") {
+      for (int k = 0; k < b; k++) {
+        data.push_back(afp::SLOT_EMPTY);
+        data.insert(data.end(), afp::kNameLen, ' ');
+      }
+    } else if (name == "SET") {
+      // looper.cmd: taken, and None again.
+      data = {0, 0};
+    }
+    p.namReply(0, data, runMs);
   }
 }
 
@@ -561,4 +616,126 @@ SCENARIO("looper: the NAM functions in a view's slots; RESTART+DUB there asks th
     p.touchUp(ASSIGN_TGT_P);
     CHECK_EQ(p.display.text("tgtT"), name);
   }
+}
+
+// Switches 2-4: slots
+
+SCENARIO("looper: switches 2-4 are slots: set with EDIT on assign, they act at once, lit as the NAMplifire is; kept from TVW3 and over power") {
+  Pedal p;
+  FakeLooper looper;
+  p.factory();
+  // As the last firmware left the views: four behind TVW3 (table 1.5's
+  // numbers: a delay in View 2), and the FRAM after them never written.
+  memcpy(p.fram() + layout::VIEWS_FORMAT, "TVW3", 4);
+  p.fram()[layout::VIEWS + 16] = LINK_NAM_BLOCK;
+  p.fram()[layout::VIEWS + 17] = block("delay");
+  memset(p.fram() + layout::VIEWS + 64, 0xa5, 16);
+  const std::string view2 = hex({LINK_NAM_BLOCK, block("delay")}) + " 00 00 00 00 00 00 00 00 00 00 00 00 00 00";
+  bootIntoLooper(p, looper);
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW4");
+  CHECK_EQ(viewBytes(p, 1), view2);
+  CHECK_EQ(viewBytes(p, 4), "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
+  // Empty: dark, and a press does nothing.
+  for (int i = 1; i <= 3; i++) {
+    CHECK_EQ(p.display.text("fs" + std::to_string(i)), "");
+    CHECK_EQ(p.display.attr("fs" + std::to_string(i) + ".picc"), DARK);
+  }
+  p.press(2);
+  p.press(3);
+  p.press(4);
+  std::string asked = serve(p, looper);
+  CHECK_EQ(commandsIn(asked), "");
+  CHECK(asked.find("LOAD") == std::string::npos);
+  CHECK(asked.find("SET") == std::string::npos);
+  // EDIT, then the tile of switch 3: assign, with NONE, NAM BLOCK and NAM
+  // PRESET only. A fixed switch's tile does nothing meanwhile.
+  CHECK_EQ(p.display.attr("edit.picc"), DARK);
+  p.touch(PERF_LOOPER_EDIT);
+  CHECK_EQ(p.display.attr("edit.picc"), LIT);
+  p.touch(PERF_LOOPER_FS4);
+  p.touch(PERF_LOOPER_FS0);
+  CHECK_EQ(p.display.page(), PERF_LOOPER_PAGE);
+  CHECK_EQ(commandsIn(serve(p, looper)), "");
+  p.touch(PERF_LOOPER_FS2);
+  CHECK_EQ(p.display.page(), ASSIGN_PAGE);
+  CHECK_EQ(p.display.text("topF0"), "LOOPER SW 3");
+  CHECK(p.display.visible("kS0"));
+  CHECK(p.display.visible("kS6"));
+  CHECK(p.display.visible("kS7"));
+  for (const char *hidden : {"kS1", "kS2", "kS3", "kS4", "kS5", "kS8"}) {
+    CHECK(!p.display.visible(hidden));
+  }
+  CHECK_EQ(p.display.attr("kS0.picc"), pic(PIC_GEN_ASSIGN_SHEET_LIT));
+  // A type it doesn't offer can't be chosen.
+  p.touch(ASSIGN_K_S1);
+  CHECK_EQ(viewBytes(p, 4), "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
+  // NAM BLOCK, stepped to the delay.
+  p.touch(ASSIGN_K_S6);
+  CHECK(p.display.visible("mom"));
+  for (int i = 0; i < afp::kBlockCount && p.fram()[layout::VIEWS + 64 + 5] != block("delay"); i++) {
+    p.touchDown(ASSIGN_TGT_P);
+    p.touchUp(ASSIGN_TGT_P);
+  }
+  CHECK_EQ(p.display.text("tgtT"), "DELAY");
+  // Back: EDIT is still on; switch 2's tile, a NAMplifire preset, 005.
+  p.touch(ASSIGN_BACK);
+  p.run(100);
+  CHECK_EQ(p.display.page(), PERF_LOOPER_PAGE);
+  CHECK_EQ(p.display.attr("edit.picc"), LIT);
+  p.touch(PERF_LOOPER_FS1);
+  CHECK_EQ(p.display.text("topF0"), "LOOPER SW 2");
+  p.touch(ASSIGN_K_S7);
+  for (int i = 0; i < 4; i++) {
+    p.touchDown(ASSIGN_TGT_P);
+    p.touchUp(ASSIGN_TGT_P);
+  }
+  CHECK_EQ(p.display.text("tgtT"), "005");
+  p.touch(ASSIGN_BACK);
+  p.run(100);
+  p.touch(PERF_LOOPER_EDIT);
+  CHECK_EQ(p.display.attr("edit.picc"), DARK);
+  const std::string slots = "00 00 07 04 " + hex({LINK_NAM_BLOCK, block("delay")}) +
+                            " 00 00 00 00 00 00 00 00 00 00";
+  CHECK_EQ(viewBytes(p, 4), slots);
+  CHECK_EQ(viewBytes(p, 1), view2);
+  // The tiles: the preset's number (its name once known), the block; dark
+  // until the preset is the pedal's and the block is on.
+  serve(p, looper);
+  p.run(100);
+  CHECK_EQ(p.display.text("fs1"), "005");
+  CHECK_EQ(p.display.text("fs2"), "DELAY");
+  CHECK_EQ(p.display.text("fs3"), "");
+  CHECK_EQ(p.display.attr("fs1.picc"), DARK);
+  CHECK_EQ(p.display.attr("fs2.picc"), DARK);
+  // At once: no pair window (1 + 2 and 2 + 3 have no job here).
+  serve(p, looper);
+  p.down(2);
+  p.run(20);
+  CHECK(p.namWaiting().find("LOAD 4") != std::string::npos);
+  p.up(2);
+  p.run(60);
+  serve(p, looper);
+  p.run(100);
+  CHECK_EQ(p.display.attr("fs1.picc"), LIT);
+  const std::string delayOn = std::to_string(param("delay.on"));
+  p.press(3);
+  CHECK(serve(p, looper).find("SET " + delayOn + " 1") != std::string::npos);
+  p.run(100);
+  CHECK_EQ(p.display.attr("fs2.picc"), LIT);
+  // A touch on the tile toggles it back; the empty slot does nothing.
+  p.touch(PERF_LOOPER_FS2);
+  CHECK(serve(p, looper).find("SET " + delayOn + " 0") != std::string::npos);
+  p.run(100);
+  CHECK_EQ(p.display.attr("fs2.picc"), DARK);
+  p.press(4);
+  asked = serve(p, looper);
+  CHECK(asked.find("SET") == std::string::npos && asked.find("LOAD") == std::string::npos);
+  // Kept over power, and read as they are: TVW4, no second shift.
+  p.powerCycle();
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW4");
+  CHECK_EQ(viewBytes(p, 4), slots);
+  CHECK_EQ(viewBytes(p, 1), view2);
+  CHECK_EQ(p.display.page(), PERF_LOOPER_PAGE);
+  CHECK_EQ(p.display.text("fs1"), "005");
+  CHECK_EQ(p.display.text("fs2"), "DELAY");
 }

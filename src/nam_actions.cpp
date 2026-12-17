@@ -1236,6 +1236,7 @@ void namTick(uint32_t now) {
     drawnAt = now;
     if (todo & DRAW_TILES) {
       updatePerfUser();
+      looperSlotsChanged();
     }
     if (todo & DRAW_HEADER) {
       updateNamHeader();

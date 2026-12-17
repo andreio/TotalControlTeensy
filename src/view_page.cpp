@@ -254,25 +254,36 @@ static void storeAssignedSlot() {
   setViewSlot(assignedView, assignedSlot, assignedLink);
 }
 
-// "VIEW 2 SW 5", "NAMPLIFIRE SW 5". (Room for more than the page takes:
-// the compiler can't know how small the two numbers are.)
-static void assignSlot(uint8_t slot) {
+// "VIEW 2 SW 5", "NAMPLIFIRE SW 5", "LOOPER SW 3". (Room for more than the
+// page takes: the compiler can't know how small the two numbers are.) The
+// Looper view's slots are a NAMplifire block or preset.
+void assignViewSlot(uint8_t view, uint8_t slot, uint8_t returnPage) {
   char caption[ASSIGN_CAPTION_SIZE + 4];
-  assignedView = shownView();
+  assignedView = view;
   assignedSlot = slot;
-  assignedLink = viewSlot(assignedView, slot);
-  if (assignedView == NAM_VIEW) {
+  assignedLink = viewSlot(view, slot);
+  if (view == NAM_VIEW || view == LOOPER_VIEW) {
     snprintf(caption, sizeof(caption), "%s SW %d",
-             footswitchModeLabel(NAM_MODE), slot + 1);
-  } else {
-    snprintf(caption, sizeof(caption), "VIEW %d SW %d", assignedView + 1,
+             footswitchModeLabel(view == NAM_VIEW ? NAM_MODE : LOOPER_MODE),
              slot + 1);
+  } else {
+    snprintf(caption, sizeof(caption), "VIEW %d SW %d", view + 1, slot + 1);
   }
-  openAssign(&assignedLink, true, caption, PERF_USER_PAGE, storeAssignedSlot);
+  openAssign(&assignedLink,
+             view == LOOPER_VIEW ? ASSIGN_LOOPER_TYPES : ASSIGN_SLOT_TYPES,
+             caption, returnPage, storeAssignedSlot);
+}
+
+bool isViewEditing() { return viewEditing; }
+
+void flipViewEdit() { viewEditing = !viewEditing; }
+
+static void assignSlot(uint8_t slot) {
+  assignViewSlot(shownView(), slot, PERF_USER_PAGE);
 }
 
 static void toggleViewEdit() {
-  viewEditing = !viewEditing;
+  flipViewEdit();
   NEXTION_PRINT("edit.picc=%d", viewEditing ? PIC_GEN_PERF_USER_SHEET_LIT
                                             : PIC_GEN_PERF_USER_SHEET_NORMAL);
 }

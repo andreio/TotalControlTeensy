@@ -13,20 +13,19 @@
 // kS0-kS8 are the types in the order of LINK_TYPE. A preset's link has the
 // first three; kS3 (PRESET), kS4 (BANK), kS5 (FUNC) and the NAMplifire's
 // kS6 (NAM BLOCK), kS7 (NAM PRESET) and kS8 (NAM FUNC) are for a slot of a
-// view.
-const uint8_t LINK_TYPES = 3;
-const uint8_t SLOT_TYPES = 9;
+// view; a slot of the Looper view has NONE, NAM BLOCK and NAM PRESET.
+const uint8_t TYPE_BUTTONS = 9;
 
 static Link *assigned = nullptr;
-static uint8_t assignTypes = LINK_TYPES;
+static uint16_t assignTypes = ASSIGN_LINK_TYPES;
 static char assignCaption[ASSIGN_CAPTION_SIZE] = "";
 static uint8_t assignReturnPage = MAIN_PAGE;
 static void (*assignChanged)() = nullptr;
 
-void openAssign(Link *link, bool slot, const char *caption, uint8_t returnPage,
-                void (*onChanged)()) {
+void openAssign(Link *link, uint16_t types, const char *caption,
+                uint8_t returnPage, void (*onChanged)()) {
   assigned = link;
-  assignTypes = slot ? SLOT_TYPES : LINK_TYPES;
+  assignTypes = types;
   strlcpy(assignCaption, caption, sizeof(assignCaption));
   assignReturnPage = returnPage;
   assignChanged = onChanged;
@@ -52,6 +51,10 @@ static bool canBeMomentary() {
          assigned->type == LINK_NAM_BLOCK;
 }
 
+static bool offers(uint8_t type) {
+  return type < TYPE_BUTTONS && (assignTypes >> type & 1);
+}
+
 // A NAMplifire block is one that can be switched on and off.
 static bool isTarget(uint8_t type, uint8_t target) {
   return type != LINK_NAM_BLOCK || namOnParam(target) >= 0;
@@ -71,10 +74,12 @@ static void updateAssignPage() {
   if (nextionPage != ASSIGN_PAGE || !assigned) {
     return;
   }
-  for (uint8_t i = 0; i < assignTypes; i++) {
-    NEXTION_PRINT("kS%d.picc=%d", i,
-                  assigned->type == i ? PIC_GEN_ASSIGN_SHEET_LIT
-                                      : PIC_GEN_ASSIGN_SHEET_NORMAL);
+  for (uint8_t i = 0; i < TYPE_BUTTONS; i++) {
+    if (offers(i)) {
+      NEXTION_PRINT("kS%d.picc=%d", i,
+                    assigned->type == i ? PIC_GEN_ASSIGN_SHEET_LIT
+                                        : PIC_GEN_ASSIGN_SHEET_NORMAL);
+    }
   }
   updateAssignTarget();
   NEXTION_PRINT("vis pickBtn,%d", canPick() ? 1 : 0);
@@ -86,22 +91,22 @@ static void updateAssignPage() {
   }
 }
 
-// The types that only a slot can be are shown or hidden here, each said
-// outright: the page may load with them either way.
+// The types are shown or hidden here, each said outright: the page may load
+// with them either way. NONE is always there.
 void showAssignPage() {
   if (nextionPage != ASSIGN_PAGE || !assigned) {
     return;
   }
   NEXTION_PRINT("topF0.txt=\"%s\"", assignCaption);
-  for (uint8_t i = LINK_TYPES; i < SLOT_TYPES; i++) {
-    NEXTION_PRINT("vis kS%d,%d", i, i < assignTypes ? 1 : 0);
+  for (uint8_t i = 1; i < TYPE_BUTTONS; i++) {
+    NEXTION_PRINT("vis kS%d,%d", i, offers(i) ? 1 : 0);
   }
   updateAssignPage();
 }
 
 // Another type starts from its first target, not momentary.
 static void setAssignType(uint8_t type) {
-  if (type >= assignTypes || assigned->type == type) {
+  if (!offers(type) || assigned->type == type) {
     return;
   }
   uint8_t target = 0;

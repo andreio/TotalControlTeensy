@@ -60,7 +60,7 @@ static void checkFreshPedal(Pedal &p) {
   CHECK_EQ(marker(p, layout::STATE_FORMAT), "TCS1");
   CHECK_EQ(marker(p, layout::SETTINGS), "TSE3");
   CHECK_EQ(marker(p, layout::LINKS_FORMAT), "TLK1");
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW4");
   CHECK_EQ(settingsText(p.settings()), DEFAULT_SETTINGS);
   CHECK_EQ(settingsText(storedSettings(p)), DEFAULT_SETTINGS);
   CHECK_EQ(stateText(p.state()),
@@ -156,7 +156,7 @@ static void checkMigratedFrom11(Pedal &p) {
            "00 00 00 00 00 00 00 00 owners 00 00 00 00 12 00 00 00 00 mode 0 "
            "rackPage 0 rackToggle 0/0 previous 0");
   CHECK_EQ(marker(p, layout::LINKS_FORMAT), "TLK1");
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW4");
   for (int i = 0; i < 256; i++) {
     if (p.fram()[layout::LINKS + i]) {
       simFail(__FILE__, __LINE__, "a link is stored at " + std::to_string(i / 2));

@@ -12,8 +12,12 @@
 // - page 24 `perfLooper`, laid out as the other view pages: the eight switch tiles (`fs0`-`fs7`, 120 x 117, two
 //   lines as on perfUser) and one strip of 38 px between the rows: the looper's state in the largest font that
 //   fits (`stateT`; a touch goes on in the flow, as `viewT` on the other view pages), the playback's place in
-//   the loop (`posBar`, a progress bar), its place and the loop's length as m:ss.t (`timeT`), and menu. The
-//   tiles are outline toggles, as on perfLoops: dark, or lit (an orange frame around a deep orange body).
+//   the loop (`posBar`, a progress bar), its place and the loop's length as m:ss.t (`timeT`), EDIT (`edit`, id
+//   13, appended later: switches 2-4 are slots, set as a user view's are) and menu. The tiles are outline
+//   toggles, as on perfLoops: dark, or lit (an orange frame around a deep orange body).
+// - assign's background (`assign_bg.png`, 52) again, without LOOP and RACK too: a slot of the Looper view offers
+//   NONE, NAM BLOCK and NAM PRESET only, so the firmware hides the others. Run after pedal-1.4/nam.ts, which
+//   draws it with them.
 // - pictures of its own, the page's normal sheet with every tile in another look, as the pedal's LOOP and UNDO
 //   lights are: red (`looper_red.png`: recording; UNDO undone), yellow (`looper_yellow.png`: playing; an undo
 //   offered), red and yellow (`looper_dub.png`: overdubbing, or a provisional press; the tile cut corner to
@@ -47,10 +51,16 @@ const PAGE = "perfLooper";
 const PAGE_ID = 24;
 const TILE = { w: 120, h: 117 };
 const STRIP = { y: 117, h: 38 };
-const STATE_T = { x: 0, y: STRIP.y, w: 160, h: STRIP.h };
-const POS_BAR = { x: 160, y: STRIP.y, w: 136, h: STRIP.h };
-const TIME_T = { x: 296, y: STRIP.y, w: 136, h: STRIP.h };
+// Since EDIT came (switches 2-4 are slots): the state 146 (NO NAMPLIFIRE still in dinc31), the bar 106, the time
+// 136 as before (9:59.9 / 9:59.9 is 131 px of dinc31), EDIT 44, menu 48.
+const STATE_T = { x: 0, y: STRIP.y, w: 146, h: STRIP.h };
+const POS_BAR = { x: 146, y: STRIP.y, w: 106, h: STRIP.h };
+const TIME_T = { x: 252, y: STRIP.y, w: 136, h: STRIP.h };
+const EDIT = { x: 388, y: STRIP.y, w: 44, h: STRIP.h };
 const MENU = { x: 432, y: STRIP.y, w: 48, h: STRIP.h };
+// assign: the types a slot of the Looper view doesn't offer, and the parts the firmware hides for a link, are hidden
+// there; the background has none of them drawn.
+const ASSIGN_HIDDEN = ["kS1", "kS2", "kS3", "kS4", "kS5", "kS6", "kS7", "kS8", "pickBtn", "mom"];
 // The tiles' design texts: what the switches are in the view (2-4 have nothing).
 const TILE_TEXTS = ["CLEAR", "", "", "", "LOOP", "STOP", "RESTART", "UNDO"];
 // The firmware's fitted fonts (nextion_fonts.h): the tiles as on perfUser (FIT_VIEW_TILE, FIT_VIEW_LINE_H), the
@@ -177,10 +187,12 @@ window.run = async (session: string, args) => {
   ensure(PAGE, { name: "timeT", kind: "tile", look: { label: "", labelLive: true }, firmware: ["label"], report: "none", font: FONT.dinc31, textLength: 16 }, TIME_T);
   ensure(PAGE, { name: "menu", kind: "button", look: { icon: "menu", label: "", variant: "tonal" }, report: "none" }, MENU);
   code(PAGE, "menu", "codesup", withLine("page menu"));
+  // EDIT, as on perfUser: on, a touch on the tile of switch 2, 3 or 4 assigns that slot.
+  ensure(PAGE, { name: "edit", kind: "toggle", look: { icon: "edit", label: "", tone: "accent", variant: "outline" }, stateBy: "firmware", firmware: ["state"], report: "release" }, EDIT);
   values(PAGE, "posBar", { val: 0 });
   // Menu's Back and the setup pages' Home come back here (`page sys1`).
   pageCode(PAGE, "codesloadend", () => `sys1=${PAGE_ID}\nsendme`);
-  expectIds(PAGE, { fs0: 1, fs7: 8, stateT: 9, posBar: 10, timeT: 11, menu: 12 });
+  expectIds(PAGE, { fs0: 1, fs7: 8, stateT: 9, posBar: 10, timeT: 11, menu: 12, edit: 13 });
 
   assertIdsStable(before, doc, {});
   for (const comp of doc.pages[pageIndex(PAGE)].components.slice(1)) {
@@ -306,6 +318,16 @@ window.run = async (session: string, args) => {
     return putOwn(`looper_${look}.png`, c);
   };
   const own = { red: await lookPicture("red"), yellow: await lookPicture("yellow"), dub: await lookPicture("dub"), stop: await lookPicture("stop") };
+  // assign's background (52, made by pedal-1.4/nam.ts without kS3-kS8, PICK and MOMENTARY): since the Looper view's
+  // slots offer NONE, NAM BLOCK and NAM PRESET only, LOOP and RACK hide too, so they go from it as well.
+  const assignBg = await (async () => {
+    const { c } = canvasOf();
+    c.drawImage(await loadImage(sheetsOf("assign").normal), 0, 0);
+    for (const name of ASSIGN_HIDDEN) ground(c, rectOf(component("assign", name)));
+    return putOwn("assign_bg.png", c);
+  })();
+  const assignPage = doc.pages[pageIndex("assign")].components[0];
+  if (assignPage.attributes.find((a) => a.name === "pic")?.value !== assignBg) throw new Error("assign's background is not picture " + assignBg);
 
   // ---- what the engine thinks of the result ------------------------------------------------------------------
   const states: string[] = [];
@@ -385,11 +407,13 @@ window.run = async (session: string, args) => {
     return set(page, "posBar", { val: s.bar });
   };
   const RESTART = "RESTART\r\n+DUB";
+  // Switches 2-4 assigned: a NAMplifire preset (the pedal's: lit), a block that is on (lit), one that is off. Without a
+  // link the same, dark, the preset without its name.
   const view = (loop: string | undefined, undo: { text: string; look?: string }, dim: { stop?: boolean; restart?: boolean; all?: boolean }, clearLit = false): Tile[] => [
     { text: "CLEAR", look: clearLit ? "lit" : undefined, dim: dim.all },
-    { text: "" },
-    { text: "" },
-    { text: "" },
+    { text: dim.all ? "012" : "012 LEAD", look: dim.all ? undefined : "lit" },
+    { text: "DELAY", look: dim.all ? undefined : "lit" },
+    { text: "REVERB" },
     { text: "LOOP", look: loop, dim: dim.all },
     { text: "STOP", dim: dim.all || dim.stop },
     { text: RESTART, dim: dim.all || dim.restart },
@@ -403,6 +427,21 @@ window.run = async (session: string, args) => {
   shoot("24-perfLooper-dub.png", filled({ tiles: view("dub", { text: "UNDO", look: "yellow" }, {}), state: "DUB", stateColour: ORANGE, time: "0:05.6 / 0:08.0", bar: 70 }));
   shoot("24-perfLooper-stop.png", filled({ tiles: view("stop", { text: "REDO", look: "red" }, { stop: true }), state: "STOP", stateColour: CREAM, time: "0:00.0 / 0:08.0", bar: 0 }));
   shoot("24-perfLooper-clear.png", filled({ tiles: view("yellow", { text: "UNDO" }, {}, true), state: "PLAY FULL", stateColour: YELLOW, time: "1:12.4 / 1:19.9", bar: 91 }));
+  // EDIT on: a touch on a slot's tile opens assign.
+  shoot("24-perfLooper-edit.png", set(filled({ tiles: view("yellow", { text: "UNDO", look: "yellow" }, {}), state: "PLAY", stateColour: YELLOW, time: "0:03.1 / 0:08.0", bar: 38 }), "edit", { picc: S.lit }));
+  // assign for switch 3 of the Looper view, a NAMplifire block (with the link: PICK; a block: MOMENTARY).
+  {
+    const A = sheetsOf("assign");
+    const pictured = (page: DisplayPage, only: string[]) => ({
+      ...page,
+      components: page.components.map((comp, i) => (i > 0 && only.includes(componentName(comp)) ? withValues(comp, { picc: A.lit }) : comp)),
+    });
+    const shown = ["kS0", "kS6", "kS7", "pickBtn", "mom"];
+    let a = pageOf("assign");
+    a = { ...a, components: a.components.filter((comp, i) => i === 0 || !ASSIGN_HIDDEN.includes(componentName(comp)) || shown.includes(componentName(comp))) };
+    a = set(set(a, "topF0", { txt: "LOOPER SW 3" }), "tgtT", { txt: "DELAY" });
+    shoot("19-assign-looper.png", pictured(a, ["kS6"]));
+  }
 
   // ---- save ---------------------------------------------------------------------------------------------------
   let saved: string | undefined;
@@ -428,6 +467,7 @@ window.run = async (session: string, args) => {
     idChanges,
     warnings,
     own,
+    assignBg,
     sheets: S,
     bar: { bpic: component(PAGE, "posBar").attributes.find((a) => a.name === "bpic")?.value, ppic: component(PAGE, "posBar").attributes.find((a) => a.name === "ppic")?.value },
     pictures: project.pictures.map((p) => `${p.id} ${p.fileName}`),

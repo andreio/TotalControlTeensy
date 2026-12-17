@@ -136,6 +136,10 @@ const uint8_t FOOTSWITCH_MODE_COUNT = 8;
 // Views 1-3 and the NAMplifire view.
 const uint8_t VIEW_COUNT = 4;
 const uint8_t VIEW_SLOTS = 8; // one per footswitch
+// Kept after them as a fifth view: the Looper view's slots, switches 2-4
+// (looper.h). The web editor reads and writes the four above only.
+const uint8_t LOOPER_VIEW = VIEW_COUNT;
+const uint8_t STORED_VIEWS = VIEW_COUNT + 1;
 
 enum LOOP_TOGGLE : byte {
   UNCHANGED,

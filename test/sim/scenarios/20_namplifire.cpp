@@ -196,7 +196,7 @@ SCENARIO("nam: a pedal with three views (TVW1) keeps them and gets the NAMplifir
   p.fram()[layout::VIEWS + 46] = LINK_FUNCTION;
   p.fram()[layout::VIEWS + 47] = FUNCTION_TAP;
   p.boot();
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW4");
   CHECK_EQ(viewBytes(p, 0), "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
   CHECK_EQ(viewBytes(p, 1), "42 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
   CHECK_EQ(viewBytes(p, 2), "00 00 00 00 00 00 00 00 00 00 00 00 00 00 05 03");
@@ -207,7 +207,7 @@ SCENARIO("nam: a pedal with three views (TVW1) keeps them and gets the NAMplifir
   CHECK_EQ(hex(p.sysexOut()[0]), "17 07 03 " + std::string(DEFAULT_NAM_VIEW));
   // Read again as it is now: the same.
   p.powerCycle();
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW4");
   CHECK_EQ(viewBytes(p, 1), "42 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
   CHECK_EQ(viewBytes(p, 3), DEFAULT_NAM_VIEW);
 }
@@ -226,7 +226,7 @@ SCENARIO("nam: views of firmware 1.4 (TVW2) keep their slots, NAMplifire blocks 
   memcpy(p.fram() + layout::VIEWS, view1, sizeof(view1));
   memcpy(p.fram() + layout::VIEWS + 48, namView, sizeof(namView));
   p.boot();
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW4");
   const std::string renumbered = hex({(uint8_t)(LINK_NAM_BLOCK | LINK_MOMENTARY), block("delay")}) +
                                  " 07 05 01 03 08 01 00 00 00 00 00 00 00 00";
   CHECK_EQ(viewBytes(p, 0), renumbered);
@@ -240,7 +240,7 @@ SCENARIO("nam: views of firmware 1.4 (TVW2) keep their slots, NAMplifire blocks 
 SCENARIO("nam: a blank pedal and a factory reset start the NAMplifire view as it starts") {
   Pedal p;
   p.boot();
-  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW3");
+  CHECK_EQ(marker(p, layout::VIEWS_FORMAT), "TVW4");
   CHECK_EQ(viewBytes(p, 3), DEFAULT_NAM_VIEW);
   p.sysex(SEND_VIEW_STATE, {3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
   CHECK_EQ(viewBytes(p, 3), "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00");

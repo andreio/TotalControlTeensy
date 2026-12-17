@@ -38,6 +38,9 @@ bool isPresetLinked(uint8_t index);
 // Stores it. A link that can't be (a preset as target, a loop 9) is no link.
 void setPresetLink(uint8_t index, Link link);
 
+// Views 0-3 (VIEW_COUNT) and LOOPER_VIEW, the Looper view's slots: only
+// switches 2-4, and only a NAMplifire block or preset there; a slot that
+// can't be is stored empty.
 Link viewSlot(uint8_t view, uint8_t slot);
 void setViewSlot(uint8_t view, uint8_t slot, Link link);
 // All 8 slots at once (SysEx).
