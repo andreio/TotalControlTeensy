@@ -318,7 +318,7 @@ NAM functions below; 2-4 are slots of a NAMplifire preset or block (below, "Its 
 
 | Switch | Tile | Does |
 |---|---|---|
-| 5 | LOOP | the NAMplifire's one-button control: `looper.cmd` Press when the press counts, Release when the switch is let go. The pedal itself makes a press, a double press (stop) or a hold (undo, clear) of them |
+| 5 | LOOP | the NAMplifire's one-button control: `looper.cmd` Press when the press counts, Release when the switch is let go. The pedal itself makes a press or a hold (undo, clear) of them; from firmware 1.5.1 every press does the next step (a second press within 0.1 s is its bounce; before, one within 0.4 s stopped the loop) |
 | 6 | STOP | `looper.cmd` Stop |
 | 7 | RESTART+DUB | the loop again from its start, overdubbing: `looper.cmd` Stop, Play (from the start), Rec/Dub (PLAY -> DUB), each sent when the one before is acknowledged, at once. Only while a loop plays, overdubs (or waits on a provisional press) or is stopped; nothing while empty or recording, or while one is on its way |
 | 8 | UNDO / REDO | `looper.cmd` Undo/Redo |

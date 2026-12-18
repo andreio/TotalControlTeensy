@@ -17,7 +17,7 @@
 
 // The one-button control: Press when the press counts, Release when the
 // switch is let go (after a Press that went out). The NAMplifire makes a
-// press, a double press or a hold of them.
+// press or a hold of them (firmware 1.5.1: no double press; every press does the next step).
 void looperLoopDown();
 void looperLoopUp();
 void looperStop();
