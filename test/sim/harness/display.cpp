@@ -92,8 +92,8 @@ const TextLimit TEXT_LIMITS[] = {
     {2, "bankt", 10},    {2, "bankname", 8},  {2, "pre#", 8},
     {3, "topf#", 10},    {3, "pname", 8},     {3, "tname", 8},
     {3, "msg#", 12},     {3, "link", 14},     {4, "topf#", 10},
-    {4, "mtypex", 12},   {4, "numt", 10},     {4, "numl", 10},
-    {4, "valt", 10},     {4, "vall", 10},     {4, "chanl", 10},
+    {4, "mtypex", 12},   {4, "numt", 10},     {4, "numl", 16},
+    {4, "valt", 10},     {4, "vall", 16},     {4, "chanl", 10},
     {4, "loopst", 8},    {5, "ls#", 8},       {5, "hint", 32},
     {5, "topf#", 10},    {6, "rpname", 8},    {6, "rpbank", 8},
     {6, "rploops", 20},  {7, "ln#", 8},       {10, "dtapt", 10},
@@ -156,14 +156,15 @@ const LoadState SET_AT_LOAD[] = {
 
 // Parts that every display that has them hides as the page loads (the
 // display of firmware 1.4): perfUser's LEARN and its line, the message
-// page's NAM tiles.
+// page's NAM tiles, and (the display of the sliders) its two sliders.
 struct HiddenPart {
   uint8_t page;
   const char *name;
 };
 const HiddenPart ALWAYS_HIDDEN_AT_LOAD[] = {
     {PERF_USER, "learnB"}, {PERF_USER, "learnT"}, {MESSAGE, "namP"},
-    {MESSAGE, "namA"},     {MESSAGE, "namB"},
+    {MESSAGE, "namA"},     {MESSAGE, "namB"},     {MESSAGE, "numS"},
+    {MESSAGE, "valS"},
 };
 
 std::string lower(const std::string &text) {

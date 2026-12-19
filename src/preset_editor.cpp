@@ -51,9 +51,6 @@ Link editLink;
 uint8_t editMessage = 0;
 // The page the user left with unsaved edits, to go back to on Cancel.
 uint8_t presetLeftPage = PRESET_PAGE;
-// The message page shows namP, namA and namB, not the steppers: it loads
-// with the steppers.
-bool namTilesShown = false;
 
 static uint8_t libraryIndex() {
   return libraryBank * PRESETS_PER_BANK + libraryPreset;
@@ -427,8 +424,12 @@ static MessageField valueField(Message *message) {
   switch (message->type) {
   case CC:
     return {&message->ccValue, 0, 127};
-  // The velocity of a Note On.
+  // The velocity of a Note On. A Note Off is sent without one: its velocity
+  // waits, unused, for the message to be a Note On again.
   case NOTE_TYPE:
+    if (message->omni == NOTE_OFF_OPTION) {
+      break;
+    }
     return {&message->ccValue, 1, 127};
   // A PC scroll's high end.
   case PC_SCROLL_TYPE:
@@ -460,6 +461,32 @@ static MessageField valueField(Message *message) {
 static MessageField channelField(Message *message) {
   if (message->action == TAP || messageUsesChannel(message->type)) {
     return {&message->midiChannel, 0, 15};
+  }
+  return NO_FIELD;
+}
+
+// A field that is an amount has a slider in the place of its text (numS,
+// valS): a Delay's time, and a CC's value, a Note On's velocity or a CC
+// scroll's step. A number that names something (a CC, a note, a PC, a
+// preset) keeps its text. - and + stay beside the slider, for exact steps.
+static MessageField numberSlider(Message *message) {
+  if (message->action != TAP && message->type == DELAY_TYPE) {
+    return numberField(message);
+  }
+  return NO_FIELD;
+}
+
+static MessageField valueSlider(Message *message) {
+  if (message->action == TAP) {
+    return NO_FIELD;
+  }
+  switch (message->type) {
+  case CC:
+  case NOTE_TYPE:
+  case CC_SCROLL_TYPE:
+    return valueField(message);
+  default:
+    break;
   }
   return NO_FIELD;
 }
@@ -664,23 +691,142 @@ static void updateNamTiles(const Message *message) {
   sendNamTile("namB", toggle ? text : "-", toggle);
 }
 
+// The parts of the row of steppers that can hide, in the order of the row.
+// The NAM tiles cover the whole row; numS and valS are in the place of numT
+// and valT.
+enum MessagePart : uint8_t {
+  PART_NUM_M,
+  PART_NUM_T,
+  PART_NUM_S,
+  PART_NUM_P,
+  PART_VAL_M,
+  PART_VAL_T,
+  PART_VAL_S,
+  PART_VAL_P,
+  PART_CHAN_M,
+  PART_CHAN_T,
+  PART_CHAN_P,
+  PART_NAM_P,
+  PART_NAM_A,
+  PART_NAM_B,
+  MESSAGE_PART_COUNT
+};
+static const char *const MESSAGE_PART_NAMES[MESSAGE_PART_COUNT] = {
+    "numM",  "numT",  "numS",  "numP", "valM", "valT", "valS",
+    "valP", "chanM", "chanT", "chanP", "namP", "namA", "namB"};
+// The parts the page shows, a bit each by MessagePart. As the page loads the
+// firmware has said none of them.
+static uint16_t messagePartsShown = 0;
+static bool messagePartsSaid = false;
+
+// A slider as the display has it since the page loaded: its range, none
+// (0, 0) until the firmware has set one, and its val, -1 when the firmware
+// doesn't know it (before the first write, and after the finger moved it).
+struct MessageSlider {
+  uint8_t min;
+  uint8_t max;
+  int16_t value;
+};
+const MessageSlider SLIDER_AS_LOADED = {0, 0, -1};
+static MessageSlider numSliderDrawn = SLIDER_AS_LOADED;
+static MessageSlider valSliderDrawn = SLIDER_AS_LOADED;
+
+static uint16_t messagePartsToShow(Message *message) {
+  if (hasNamTiles(message)) {
+    return 1 << PART_NAM_P | 1 << PART_NAM_A | 1 << PART_NAM_B;
+  }
+  uint16_t parts = 1 << PART_NUM_M | 1 << PART_NUM_P | 1 << PART_VAL_M |
+                   1 << PART_VAL_P | 1 << PART_CHAN_M | 1 << PART_CHAN_T |
+                   1 << PART_CHAN_P;
+  parts |= numberSlider(message).value ? 1 << PART_NUM_S : 1 << PART_NUM_T;
+  parts |= valueSlider(message).value ? 1 << PART_VAL_S : 1 << PART_VAL_T;
+  return parts;
+}
+
+// Each part is said outright when it changes, and every one of them after
+// the page has loaded. The hidden ones go first: a text and its slider share
+// their place, the steppers and the NAM tiles theirs, and a part that hides
+// leaves the page's background behind it.
+static void showMessageParts(Message *message) {
+  uint16_t wanted = messagePartsToShow(message);
+  uint16_t changed = messagePartsSaid ? wanted ^ messagePartsShown : 0xffff;
+  for (uint8_t shown = 0; shown < 2; shown++) {
+    for (uint8_t part = 0; part < MESSAGE_PART_COUNT; part++) {
+      uint16_t bit = 1 << part;
+      if ((changed & bit) && ((wanted & bit) != 0) == shown) {
+        NEXTION_PRINT("vis %s,%d", MESSAGE_PART_NAMES[part], shown);
+      }
+    }
+  }
+  messagePartsShown = wanted;
+  messagePartsSaid = true;
+}
+
+// While a slider shows a field's value there is no text: its caption says
+// the value ("VALUE 127", "TIME 350ms").
+static void sendCaption(const char *name, const char *caption,
+                        const char *value) {
+  if (value) {
+    NEXTION_PRINT("%s.txt=\"%s %s\"", name, caption, value);
+  } else {
+    NEXTION_PRINT("%s.txt=\"%s\"", name, caption);
+  }
+}
+
+// A slider on its field's value, unless it is under the finger; written only
+// when it changes, for each write draws the slider again. A new range goes
+// between two writes of the value: whether or not the display takes a val
+// outside the range it has, one of the two lands, for the fields' ranges
+// (0-127, 1-127, 1-64) lie one within another.
+static void sendSlider(const char *name, uint8_t id, MessageField field,
+                       MessageSlider &drawn) {
+  if (sliderHeld(MESSAGE_PAGE, id)) {
+    return;
+  }
+  if (drawn.min != field.min || drawn.max != field.max) {
+    NEXTION_PRINT("%s.val=%d", name, *field.value);
+    NEXTION_PRINT("%s.minval=%d", name, field.min);
+    NEXTION_PRINT("%s.maxval=%d", name, field.max);
+    drawn = {field.min, field.max, -1};
+  }
+  if (drawn.value != *field.value) {
+    NEXTION_PRINT("%s.val=%d", name, *field.value);
+    drawn.value = *field.value;
+  }
+}
+
+// The captions, the texts and the sliders, then what shows of them: a
+// slider has its range and value before it shows.
 static void updateMessageFields() {
   if (nextionPage != MESSAGE_PAGE) {
     return;
   }
   Message *message = editedMessage();
   if (hasNamTiles(message)) {
+    NEXTION_PRINT("numL.txt=\"%s\"", numberCaption(message));
+    NEXTION_PRINT("valL.txt=\"%s\"", valueCaption(message));
     updateNamTiles(message);
+    showMessageParts(message);
     return;
   }
+  MessageField numSlider = numberSlider(message);
+  MessageField valSlider = valueSlider(message);
   MessageField channel = channelField(message);
   char text[NAME_TEXT_SIZE];
   bool used = numberText(message, text);
+  sendCaption("numL", numberCaption(message), numSlider.value ? text : nullptr);
   NEXTION_PRINT("numT.txt=\"%s\"", text);
   NEXTION_PRINT("numT.pco=%d", fieldColor(used));
+  if (numSlider.value) {
+    sendSlider("numS", MESSAGE_NUM_S, numSlider, numSliderDrawn);
+  }
   used = valueText(message, text);
+  sendCaption("valL", valueCaption(message), valSlider.value ? text : nullptr);
   NEXTION_PRINT("valT.txt=\"%s\"", text);
   NEXTION_PRINT("valT.pco=%d", fieldColor(used));
+  if (valSlider.value) {
+    sendSlider("valS", MESSAGE_VAL_S, valSlider, valSliderDrawn);
+  }
   // Channels are shown 1-16.
   if (channel.value) {
     NEXTION_PRINT("chanT.txt=\"%d\"", *channel.value + 1);
@@ -688,6 +834,7 @@ static void updateMessageFields() {
     NEXTION_PRINT("chanT.txt=\"-\"");
   }
   NEXTION_PRINT("chanT.pco=%d", fieldColor(channel.value != nullptr));
+  showMessageParts(message);
 }
 
 // The option button (omni) is lit when the option is not the first one; for
@@ -739,35 +886,6 @@ static const char *messageButtonText(const Message *message) {
   return nullptr;
 }
 
-static void setVisible(const char *const *names, uint8_t count, bool shown) {
-  for (uint8_t i = 0; i < count; i++) {
-    NEXTION_PRINT("vis %s,%d", names[i], shown ? 1 : 0);
-  }
-}
-
-// The steppers or the NAM tiles, each said outright when they change, the
-// hidden ones first: a component that hides leaves the page's background
-// behind it.
-static void showNamTiles(bool shown) {
-  static const char *const STEPPERS[] = {"numM", "numT", "numP",
-                                         "valM", "valT", "valP",
-                                         "chanM", "chanT", "chanP"};
-  static const char *const TILES[] = {"namP", "namA", "namB"};
-  const uint8_t steppers = sizeof(STEPPERS) / sizeof(STEPPERS[0]);
-  const uint8_t tiles = sizeof(TILES) / sizeof(TILES[0]);
-  if (shown == namTilesShown) {
-    return;
-  }
-  namTilesShown = shown;
-  if (shown) {
-    setVisible(STEPPERS, steppers, false);
-    setVisible(TILES, tiles, true);
-  } else {
-    setVisible(TILES, tiles, false);
-    setVisible(STEPPERS, steppers, true);
-  }
-}
-
 // The captions, the fields, the option and the button: what depends on the
 // type.
 static void updateMessageControls() {
@@ -776,15 +894,12 @@ static void updateMessageControls() {
   }
   Message *message = editedMessage();
   const char *button = messageButtonText(message);
-  NEXTION_PRINT("numL.txt=\"%s\"", numberCaption(message));
-  NEXTION_PRINT("valL.txt=\"%s\"", valueCaption(message));
   if (isNamMessage(message)) {
     NEXTION_PRINT("chanL.txt=\"%s\"",
                   message->omni == NAM_PARAM_TOGGLE ? "VALUE B" : "");
   } else {
     NEXTION_PRINT("chanL.txt=\"CHANNEL\"");
   }
-  showNamTiles(hasNamTiles(message));
   updateMessageFields();
   updateMessageOption();
   NEXTION_PRINT("vis loopsBtn,%d", button ? 1 : 0);
@@ -832,9 +947,13 @@ static void updateMessagePage() {
   updateMessageControls();
 }
 
-// The page has loaded with the steppers.
+// The page has loaded with the steppers and their texts, the sliders and the
+// NAM tiles hidden: every part is said again, and the sliders get their
+// ranges.
 void showMessagePage() {
-  namTilesShown = false;
+  messagePartsSaid = false;
+  numSliderDrawn = SLIDER_AS_LOADED;
+  valSliderDrawn = SLIDER_AS_LOADED;
   updateMessagePage();
 }
 
@@ -1105,6 +1224,50 @@ void onMessageTouch(uint8_t id, bool pressed) {
   case MESSAGE_CLEAR:
     askClearMessage();
     break;
+  }
+}
+
+// The caption of a slider's field, with the value the finger has set.
+static void updateSliderCaption(Message *message, uint8_t id) {
+  char text[NAME_TEXT_SIZE];
+  if (id == MESSAGE_NUM_S) {
+    numberText(message, text);
+    sendCaption("numL", numberCaption(message), text);
+  } else {
+    valueText(message, text);
+    sendCaption("valL", valueCaption(message), text);
+  }
+}
+
+// numS and valS. Each value the finger sets is an edit, as a step of - or +
+// is. Until the release only the caption follows it; the release then draws
+// the fields again, the slider on the value it settled on. A slider that no
+// longer shows (the type changed under the finger) changes nothing.
+void onMessageSlider(uint8_t id, uint8_t event, uint16_t value) {
+  Message *message = editedMessage();
+  MessageField field = NO_FIELD;
+  if (id == MESSAGE_NUM_S) {
+    field = numberSlider(message);
+  } else if (id == MESSAGE_VAL_S) {
+    field = valueSlider(message);
+  }
+  if (!field.value) {
+    return;
+  }
+  // The val is the finger's now: written again after the release.
+  (id == MESSAGE_NUM_S ? numSliderDrawn : valSliderDrawn).value = -1;
+  uint8_t chosen = value < field.min   ? field.min
+                   : value > field.max ? field.max
+                                       : value;
+  if (*field.value != chosen) {
+    *field.value = chosen;
+    presetEdited = true;
+    if (event != SLIDER_RELEASE) {
+      updateSliderCaption(message, id);
+    }
+  }
+  if (event == SLIDER_RELEASE) {
+    updateMessageFields();
   }
 }
 

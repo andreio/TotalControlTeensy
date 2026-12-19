@@ -89,8 +89,22 @@ bool simNamRequest(uint8_t op, const uint8_t *args, uint8_t length,
 
 void simNamFollow(bool) {}
 
+// What the actions passed on to the link's other listener (the NAMplifire's
+// pages, not built here): "PARAM 259 1", "PRESET 12".
+std::string simNamChanged;
+
+void simNamChange(uint8_t kind, uint16_t index, int16_t value) {
+  char text[32];
+  if (kind == 2) { // EV_PRESET
+    snprintf(text, sizeof(text), "PRESET %d", value);
+  } else {
+    snprintf(text, sizeof(text), "PARAM %u %d", index, value);
+  }
+  simNamChanged += (simNamChanged.empty() ? "" : ", ") + std::string(text);
+}
+
 const NamLink SIM_NAM_LINK = {simNamIsReady, simNamPolledPreset, simNamRequest,
-                              simNamFollow};
+                              simNamFollow, simNamChange};
 
 } // namespace
 
@@ -120,6 +134,12 @@ const char *sim_nam_sent() {
   sent = simNamSent;
   simNamSent.clear();
   return sent.c_str();
+}
+const char *sim_nam_changed() {
+  static std::string changed;
+  changed = simNamChanged;
+  simNamChanged.clear();
+  return changed.c_str();
 }
 int sim_nam_reply(uint8_t result, const uint8_t *data, uint8_t length) {
   if (simNamWaiting.empty()) {

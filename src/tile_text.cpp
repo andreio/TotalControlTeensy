@@ -76,8 +76,8 @@ static const char *lineBreak(const char *text) {
 // as fit half the difference in the font the text gets. `padded` holds the
 // result, or the text as it is: one line, lines of the same width, or a
 // result longer than the tile holds (then the spaces go, not the text).
-static const char *centreLines(const char *text, uint8_t fontId, char *padded,
-                               size_t size) {
+const char *centreLines(const char *text, uint8_t fontId, char *padded,
+                        size_t size) {
   const char *second = lineBreak(text);
   const NextionFitFont *font = &FIT_FONTS[0];
   for (uint8_t i = 0; i < FIT_FONT_COUNT; i++) {

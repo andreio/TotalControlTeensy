@@ -18,6 +18,12 @@ struct NamLink {
                   uint32_t tag);
   // While the NAMplifire view shows the pedal is polled more often.
   void (*follow)(bool often);
+  // What one of our requests changed, once its reply says so: a parameter's
+  // value now (afp::EV_PARAM, its index) or the preset loaded
+  // (afp::EV_PRESET, index 0). The NAMplifire raises no event for what an
+  // editor asks of it, so the NAMplifire's pages hear of it here, as they
+  // hear of the pedal's own changes. Null: nobody else listens.
+  void (*changed)(uint8_t kind, uint16_t index, int16_t value);
 };
 
 // The link in use: amplifire_link.h's with AMPLIFIRE_LINK, else none.

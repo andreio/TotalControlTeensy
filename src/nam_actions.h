@@ -132,6 +132,9 @@ bool namLearnPress(uint8_t slot);
 // The Teensy's own NAMplifire pages changed a value: learn sees it, and the
 // state follows.
 void namNoteChange(uint16_t index, int16_t value);
+// The Teensy's own NAMplifire pages loaded a preset: its values are read
+// again. POLL tells of another preset, not of the same one loaded again.
+void namPresetLoaded(uint8_t preset);
 
 // ---- the link (amplifire_link.cpp) ---------------------------------------------
 // A POLL event: kind (1 param, 2 preset, ...), index, value.

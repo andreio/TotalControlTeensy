@@ -2,7 +2,7 @@
 
 For whoever writes the controller firmware. Display: NX4827P043_011, 480 × 272, direction 0, iso-8859-1. Serial at 921600 baud; the startup script sets the baud. Every command and every message ends in `FF FF FF`.
 
-The display has 25 pages. Page 0 (`main`) keeps the ids of the original firmware and adds Quick Save (`save`, id 16); what it shows follows "Presets and the rack" below. Pages 1–11 are setup pages and a confirmation page. Page 12 is the keyboard: Nextion's stock keyboard, its code and ids kept, in the look of the other pages. Pages 13–17 came with firmware 1.2: two performance pages (`perfLoops`, `perfRack`), the list of message types (`types`), a picker for rack presets and presets (`pick`) and the TAE settings (`tae`). Pages 18 and 19 came with the second round of 1.2 (links, user views, foot pairs): the performance page of a user view (`perfUser`) and the page that sets a link or a slot of a view (`assign`). Page 20 (`flow`) is the editor of the view flow, the order in which 7 + 8 steps through the views. Pages 21–23 (`amp`, `ampParam`, `ampList`) edit an AmpliFIRE on Total Control's USB host port, from the AMPLIFIRE tile of `menu` (firmware with `AMPLIFIRE_LINK`, `docs/AMPLIFIRE-LINK.md`). Page 24 (`perfLooper`, firmware 1.5) is the Looper view: the NAMplifire's looper from the footswitches. Since revision 7 the pages a player looks at while playing (`main`, `perfLoops`, `perfRack`, `perfUser`, and since 1.5 `perfLooper`) are made to be read from the floor: the eight switch tiles take nearly the whole screen, and each name is drawn in the largest of eight fonts in which it fits (see "Fitted fonts"). What these rounds changed on the older pages is listed under "Which firmware works with this display".
+The display has 25 pages. Page 0 (`main`) keeps the ids of the original firmware and adds Quick Save (`save`, id 16); what it shows follows "Presets and the rack" below. Pages 1–11 are setup pages and a confirmation page. Page 12 is the keyboard: Nextion's stock keyboard, its code and ids kept, in the look of the other pages. Pages 13–17 came with firmware 1.2: two performance pages (`perfLoops`, `perfRack`), the list of message types (`types`), a picker for rack presets and presets (`pick`) and the TAE settings (`tae`). Pages 18 and 19 came with the second round of 1.2 (links, user views, foot pairs): the performance page of a user view (`perfUser`) and the page that sets a link or a slot of a view (`assign`). Page 20 (`flow`) is the editor of the view flow, the order in which 7 + 8 steps through the views. Pages 21–23 (`amp`, `ampParam`, `ampList`) edit an AmpliFIRE on Total Control's USB host port, from the AMPLIFIRE tile of `menu` (firmware with `AMPLIFIRE_LINK`, `docs/AMPLIFIRE-LINK.md`). Page 24 (`perfLooper`, firmware 1.5) is the Looper view: the NAMplifire's looper from the footswitches. Since revision 7 the pages a player looks at while playing (`main`, `perfLoops`, `perfRack`, `perfUser`, and since 1.5 `perfLooper`) are made to be read from the floor: the eight switch tiles take nearly the whole screen, and each name is drawn in the largest of eight fonts in which it fits (see "Fitted fonts"). Since 1.6 four setup pages have sliders for amounts (a level, a time, a tempo, a parameter's value), never for numbers that name something: `message` (4), `tempo` (9), `device` (10) and `ampParam` (22, a slider in every row of a Value, and tabs for a block's modes); the sliders of all but `device` send the slider message (see "Rules that hold on every page"). What these rounds changed on the older pages is listed under "Which firmware works with this display".
 
 ## Rules that hold on every page
 
@@ -15,6 +15,14 @@ The display has 25 pages. Page 0 (`main`) keeps the ids of the original firmware
 
   **The firmware fills a page when it receives this message.** A page that has just loaded shows only its design texts, except for the global components listed below.
 - **Touch reports.** These are Nextion's standard `65 <page> <component id> <event> FF FF FF`, with event `01` = press and `00` = release. The tables say which events each component sends. A touch carries no page context of its own, so the firmware must check the page id before acting on any touch.
+- **The slider message** (since 1.6). The reporting sliders, `message.numS` (46), `message.valS` (47), `tempo.bpmS` (15) and the rows' sliders of `ampParam`, `s0`–`s4` (44–48), send no `65` (their `sendkey` is 0) but `25 <page id> <component id> <event> <lo> <hi> FF FF FF`, 9 bytes, from their own event code:
+  - `<event>`: `01` touch press, `02` touch move, `00` touch release. `<lo> <hi>`: the slider's `val` after the event, 16 bits little-endian. 0x25 is no Nextion return code (0x24 is "serial buffer overflow"). Every value a slider can hold is below 0xFF00, so `hi` is never FF and the three FFs still end the message.
+  - The event code of each, on Touch Press, Touch Move and Touch Release: `printh 25 <page hex> <id hex> <01|02|00>`, `prints NAME.val,2`, `printh FF FF FF` (`printh 25 04 2E 01` … for `numS`). Touch Move is stored as the event `codesslide`.
+  - A press puts the knob under the finger at once, so the press already carries a new value; moves follow the finger (the editor's simulator leaves out some of them, never the release); the release carries the value where the finger let go. In the simulator `numS` (0–127) pressed at its left end sent `25 04 2E 01 0A 00 FF FF FF`, moved `25 04 2E 02 1E 00 FF FF FF` and `25 04 2E 02 33 00 FF FF FF`, released `25 04 2E 00 52 00 FF FF FF`.
+  - The knob's centre stands at (`val` − `minval`) / (`maxval` − `minval`) of the way from 13 px inside the slider's left edge to 13 px inside its right edge (the knob's picture is 26 px wide; on `ampParam`'s rows 11 px, 22 wide). `minval`, `maxval` and `val` are 2 bytes each (0–65535); send `minval` and `maxval` before `val`.
+  - The firmware never fights the finger: from a slider's press to its release it does not write that slider's `val`; on the release it writes `val` once, with the value it settled on (snapped to the field's steps), and from then on keeps `val` in step with every change made elsewhere while the slider shows.
+  - A slider in the place of a text (`numS` / `numT`, `valS` / `valT` on `message`) and that text are never shown together. Hide first, show after: `vis numT,0` then `vis numS,1`; `vis numS,0` then `vis numT,1`. The slider covers the text's tile; hiding it shows the tile empty (the page's background).
+  - `device.brightS` (21) is the display's own and sends nothing.
 - **Navigation.** The display does all page changes listed under "Navigation" by itself. The firmware opens and closes `confirm`, and since 1.2 it opens the pages that depend on what it knows: `perfLoops`, `perfRack`, `perfUser` and (1.5) `perfLooper` (the next view of the flow: `viewT`, `perfU`, `stateT`, a 7 + 8 tap), `types`, `pick` and `loops` from `message`, `tae` from `midi`, `assign` from `preset` and `perfUser`, `pick` from `assign`. Those buttons only report their touch. Page `flow` is opened by either side: by the firmware (7 + 8 held; a touch on `viewT` or `perfU` when the flow has one block) and by the display itself (VIEW FLOW on `menu`); only the firmware closes it.
 - **Live components never overlap.** The display redraws only the component a command changes, so a text over a picture that changes would be wiped. Where a button has a live label (the option button and LOOPS / PICK on `message`), the label is a component beside the button's own, and the two tile the button.
 - **Text.**
@@ -75,7 +83,7 @@ The display has 25 pages. Page 0 (`main`) keeps the ids of the original firmware
 
 The keyboard switches its own pictures; the firmware never sends 38 or 39.
 
-Twenty-nine more pictures are not sheets of a page:
+Forty-nine more pictures are not sheets of a page:
 
 | id | constant | what |
 |---|---|---|
@@ -108,12 +116,30 @@ Twenty-nine more pictures are not sheets of a page:
 | 76 | `PIC_LOOPER_YELLOW` | the same, yellow: LOOP playing, UNDO with an undo offered |
 | 77 | `PIC_LOOPER_DUB` | the same, red and yellow (red above the line from the tile's bottom left corner to its top right one, yellow below): LOOP overdubbing, or on a provisional press |
 | 78 | `PIC_LOOPER_STOP` | the same, the dark tile in a yellow frame: LOOP stopped |
+| 79 | `PIC_TEMPO_UNDER` | page `tempo`: what its normal sheet is drawn over: the BPM tile as one body, its caption and − the number + in its upper part, the slider's room below. No component shows it; the firmware never sends this number |
+| 80 | `PIC_TEMPO_UNDER_LIT` | the same for the lit sheet: − and + pressed |
+| 81 | `PIC_DEVICE_UNDER` | page `device`: what both its sheets are drawn over: the BRIGHTNESS tile, its body and its caption. No component shows it; the firmware never sends this number |
+| 82 | `PIC_SLIDER_KNOB` | the knob of all five sliders (their `pic2`, 26 × 44): cream with an orange dot, on the tile's body, the track lit at its left and empty at its right. The firmware never sends this number |
+| 83, 84 | `PIC_SLIDER_MESSAGE_NUM`, `PIC_SLIDER_MESSAGE_NUM_LIT` | `message.numS`: its track (`pic`, 88 × 44: its piece of the tile with the empty track) and the part passed (`pic1`: the same, the track lit in the accent orange). The firmware never sends these numbers, nor any below |
+| 85, 86 | `PIC_SLIDER_MESSAGE_VAL`, `PIC_SLIDER_MESSAGE_VAL_LIT` | the same for `message.valS` (104 × 44) |
+| 87, 88 | `PIC_SLIDER_TEMPO_BPM`, `PIC_SLIDER_TEMPO_BPM_LIT` | the same for `tempo.bpmS` (288 × 44) |
+| 89, 90 | `PIC_SLIDER_DEVICE_BRIGHT`, `PIC_SLIDER_DEVICE_BRIGHT_LIT` | the same for `device.brightS` (168 × 44) |
+| 91 | `PIC_SLIDER_ROW` | page `ampParam`: the rows' sliders' track (`s%d.pic`, 156 × 34: the ground with the empty track). Round 1 of 1.6 had `valS`'s track at this id |
+| 92 | `PIC_SLIDER_ROW_PASSED` | the part passed of a row that is not selected (`s%d.pic1`): the track filled in the quiet colour. Round 1 had `valS`'s lit track here |
+| 93 | `PIC_SLIDER_ROW_PASSED_LIT` | the same for the selected row: filled orange. Send `s%d.pic1=93` with the row's selection, `=92` without |
+| 94 | `PIC_SLIDER_ROW_KNOB` | the knob of a row that is not selected (`s%d.pic2`, 22 × 34): plain cream |
+| 95 | `PIC_SLIDER_ROW_KNOB_LIT` | the knob of the selected row: cream with an orange dot. Send `s%d.pic2=95` with the row's selection, `=94` without |
+| 96 | `PIC_AMPPARAM_TABS` | page `ampParam`: the tabs, dark (a quiet frame on the ground). Send it as `t%d.picc=96` |
+| 97 | `PIC_AMPPARAM_TABS_LIT` | the same, lit: an orange frame round a deep orange body, the tab shown |
+| 98 | `PIC_AMPPARAM_TABS_NONE` | the same place, the header's ground only: a blank slot, for the tabs beyond a block's modes (`t%d.txt=""` with it) |
 
 65–67 and the sheets of pages 21–23 (59–64) are made by `tools/nextion-hmi/dev/pedal-1.3/amplifire.ts`, which also drew the sheets of `menu` (0, 1) again for its eighth tile; it can be run again on its own result (`node driver.mjs amplifire.ts IN.HMI OUT_DIR` in that folder) and changes nothing then. 34 and 35 are drawn from the sheets of their pages by the build script, not by the Display pane: when the loop tiles of `loops` or the bottom row of `message` are moved or restyled, they have to be made again. 36 and 37 are drawn by the keyboard's script (see "Page 12 `keybdA`"), which then draws the keyboard's sheets over them. 44–52 and 57 are drawn over the sheets of `main`, `perfUser`, `assign` and `flow` by `tools/nextion-hmi/dev/pedal-1.2/views.ts`, which also draws 53, 54 and 58 and then the sheets of `flow` and `perfLoops` over them (as the keyboard's script does for its page), which can be run again on its own result: after the preset tiles of `main`, the tiles of `perfUser`, or the type buttons, PICK or MOMENTARY of `assign` are moved or restyled, or after a change of the theme, run it again (`node driver.mjs views.ts IN.HMI OUT_DIR` in that folder). It keeps every id and sends a picture only when its pixels changed.
 
 71–78 are made by `tools/nextion-hmi/dev/pedal-1.5/looper.ts` (73 and 74 are the position bar's own pictures, a meter block of the Display pane); it can be run again on its own result (`node driver.mjs looper.ts IN.HMI OUT_DIR` in that folder, `WEB_EDITOR` naming the web editor whose Display pane it bundles) and changes nothing then. The red and yellow bodies are the theme's danger and warning colours part of the way from the page's ground (60 % and 50 %), not the outline toggle's own deep shade, which was too dark to tell red from yellow from standing height; the cream names keep a contrast of about 6 on red and 4 on yellow.
 
 68–70 are drawn by `tools/nextion-hmi/dev/pedal-1.4/nam.ts`, which also draws 52 and the sheets of `assign` (42, 43) and `types` (28, 29) again; it can be run again on its own result (`node driver.mjs nam.ts IN.HMI OUT_DIR` in that folder). LEARN, its line and the three NAM tiles are not blocks of the Display pane: they lie over other parts (`bankT`, `loopsT`, the steppers), so they show pictures of their own rather than the page's sheets.
+
+79–98 are made by `tools/nextion-hmi/dev/pedal-1.6/sliders.ts`, which also draws the sheets of `tempo` (18, 19) and `device` (20, 21) again over 79–81, and those of `ampParam` (61, 62) and its background (66, without the rows) again for its new rows; it can be run again on its own result (`node driver.mjs sliders.ts IN.HMI OUT_DIR` in that folder, `WEB_EDITOR` naming the web editor whose Display pane it bundles) and changes nothing then. The sliders are Nextion Slider components with pictures of their own (background `sta` 2, cursor `psta` 1), not blocks of the Display pane, which can draw a slider but not yet build one. A slider's two pictures are its piece of its tile on the page's normal sheet with the art code's slider track drawn over it, so when the tiles of `numT` or `valT` (`message`), the rows of `ampParam`, or the BPM or BRIGHTNESS tile are moved or restyled, or the theme changes, run it again. The pictures of `ampParam`'s row sliders and knobs serve all five rows, so they are quantised without the dither pattern. Each slider lies on a piece of its tile's body that is one colour (the script refuses to draw otherwise), so the knob's picture, which is opaque, fits wherever the knob stands, and nothing of what was in the slider's place shows round it.
 
 The firmware uses the constant names, never the numbers: they are whatever the build gave.
 
@@ -430,10 +456,10 @@ The firmware knows which message from the `msg%d` touch on page 3. From top to b
 | 34 | mtypeX | release | Every other type: a button at the right of the type track. The firmware opens `types`. `mtypeX.txt="MORE"` while the type is one of the five, else the type's label (`"NOTE"`, `"START-STOP"`, `"PC SCROLL"`, …; max 12, din20, 10 capitals fit); `mtypeX.picc=9` lit, `=8` normal |
 | 19, 20 | numM, numP | press and release | first field − / + |
 | 21 | numT | — | `numT.txt="12"` (max 10, din24, 96 px: `LINE EQ`, `1270ms`, `B04 A` fit); `"-"` with `numT.pco=42161` when it does not apply, `numT.pco=63322` when it does |
-| 35 | numL | — | its caption: `numL.txt="NUMBER"`, `"NOTE"`, `"LOW PC"`, `"PRESET"`, `"TIME"`, `"FUNCTION"`, `"BANK"` (max 10) |
+| 35 | numL | — | its caption: `numL.txt="NUMBER"`, `"NOTE"`, `"LOW PC"`, `"PRESET"`, `"TIME"`, `"FUNCTION"`, `"BANK"`; while `numS` shows, with the value: `"TIME 350ms"` (max 16 since 1.6, it was 10; din13, centred in 172 px: 16 of its widest character, W, are 144 px) |
 | 23, 24 | valM, valP | press and release | second field − / + |
 | 25 | valT | — | `valT.txt="127"` (max 10, din24, 112 px: a name of 8 capitals fits) |
-| 36 | valL | — | its caption: `valL.txt="VALUE"`, `"VELOCITY"`, `"HIGH PC"`, `"STEP"`, `"NAME"`, `"RIG"` (max 10) |
+| 36 | valL | — | its caption: `valL.txt="VALUE"`, `"VELOCITY"`, `"HIGH PC"`, `"STEP"`, `"NAME"`, `"RIG"`; while `valS` shows, with the value: `"VALUE 127"`, `"VELOCITY 90"`, `"STEP 4"` (max 16 since 1.6, it was 10; din13, centred in 188 px) |
 | 27, 28 | chanM, chanP | press and release | MIDI channel, shown 1–16, stored 0–15 |
 | 29 | chanT | — | `chanT.txt="1"` (din24, 44 px) |
 | 37 | chanL | — | its caption: `chanL.txt="CHANNEL"` (max 10) |
@@ -446,6 +472,8 @@ The firmware knows which message from the `msg%d` touch on page 3. From top to b
 | 43 | namP | release | a NAM message's parameter (max 24, din24, 172 px; 16 capitals fit), in the place of `numM`, `numT` and `numP`: `namP.txt="DELAY WET LEVEL"`. A touch picks another (the firmware opens `amp`) |
 | 44 | namA | release | its value A, or the step of a STEP message (max 24, din24, 188 px), in the place of `valM`, `valT` and `valP`: `namA.txt="30 %"`, `"+5 %"`. A touch opens `ampParam` to change it |
 | 45 | namB | release | its value B (a TOGGLE message; max 24, din24, 120 px), in the place of `chanM`, `chanT` and `chanP`: `namB.txt="80 %"`, else `"-"` with `namB.pco=42161`. A touch opens `ampParam` to change it |
+| 46 | numS | the slider message: `25 04 2E <event> <lo> <hi> FF FF FF` | since 1.6: a slider over `numT`'s tile, between − and + (42, 168, 88 × 44; design range 0–127, `val` 25). Shown instead of `numT` for Delay's time, 1–127 in steps of 10 ms: `numS.minval=1`, `numS.maxval=127`, `numS.val=35`, `numL.txt="TIME 350ms"`, then `vis numT,0`, `vis numS,1`. Hidden as the page loads |
+| 47 | valS | the slider message: `25 04 2F <event> <lo> <hi> FF FF FF` | since 1.6: the same over `valT`'s tile (214, 168, 104 × 44; design 0–127, `val` 100), shown instead of `valT` for CC's value (0–127), a Note On's velocity (1–127; a Note Off shows `valT` `-` as before) and CC scroll's step (1–64). Hidden as the page loads |
 | 5, 12, 18, 22, 26 | act, mtype, num, val, chan | — | art only |
 
 **The action row and the type row.** The display lights the touched one and darkens the others by itself: all nine of `actS0`–`actS8`, and `mtypeS0`–`mtypeS4` (touching one of the five also darkens `mtypeX`; touching `mtypeX` changes nothing). To show a value send `.picc=9` to the chosen one and `.picc=8` to the others, `actS8` and `mtypeX` included.
@@ -455,10 +483,12 @@ The firmware knows which message from the `msg%d` touch on page 3. From top to b
 - A touch on either half arrives as the button's own: `65 04 1E 00` for the option button (id 30), `65 04 1F 00` for LOOPS / PICK (id 31), on release. The text halves send those bytes themselves (`printh`); ids 38 and 39 never arrive.
 - Light the option button with `omni.picc` alone: the display copies it to `omniT` within 50 ms. LOOPS / PICK lights while it is touched, by itself.
 - Hide a button with both names: `vis omni,0` and `vis omniT,0`; `vis loopsBtn,0` and `vis loopsT,0`. The page's background has nothing drawn there, so nothing stays on the screen. Show them again with `,1`.
-- **As it loads** (`screens/04-message-loaded.png`): `omni`, `omniT`, `loopsBtn` and `loopsT` are hidden, and `numT`, `valT`, `chanT`, `numL` and `valL` are empty. The page's preinitialize code does it (`vis omni,0` … `valL.txt=""`). So after every `66 04` send `vis` with 1 or 0 for all four hideable components, and the five texts. `chanL` (`CHANNEL`), `mtypeX` (`MORE`) and the header keep their design texts.
+- **As it loads** (`screens/04-message-loaded.png`): `omni`, `omniT`, `loopsBtn` and `loopsT` are hidden, and `numT`, `valT`, `chanT`, `numL` and `valL` are empty. The page's preinitialize code does it (`vis omni,0` … `valL.txt=""`). So after every `66 04` send `vis` with 1 or 0 for all four hideable components, and the five texts. `chanL` (`CHANNEL`), `mtypeX` (`MORE`) and the header keep their design texts. Since 1.6 `numS` and `valS` are hidden as well (`vis numS,0`, `vis valS,0` in the same code) and `numT` and `valT` show: show a slider after every `66 04` where the message has one (below).
 - The texts can be sent in any order with the pictures: the halves don't overlap.
 
-**The NAM tiles** (`screens/04-message-nam-toggle.png`). A NAM message that sets, toggles or steps a parameter shows `namP`, `namA` and `namB` in the row of the steppers, which hide: send `vis` with 0 for the nine steppers' parts (`numM`, `numT`, `numP`, `valM`, `valT`, `valP`, `chanM`, `chanT`, `chanP`) and then 1 for the three tiles; the other way round to go back. Hidden first, shown after: the background under the tiles is the steppers', and the tiles cover their row exactly. **As it loads** the three are hidden (`vis namP,0` … in the preinitialize code) and the steppers show. The captions stay: `numL.txt="PARAMETER"`, `valL.txt="VALUE"` (SET), `"VALUE A"` (TOGGLE) or `"STEP"`, `chanL.txt="VALUE B"` (TOGGLE) or `""`.
+**The sliders** (since 1.6; `screens/04-message-sliders.png`, a CC message, and `screens/04-message-delay.png`, a Delay). Where a field is an amount the slider takes the place of its text, between the same − and +: `valS` for CC's value, a Note On's velocity and CC scroll's step, `numS` for Delay's time. Numbers that name something (CC number, PC, note, channel, rack preset, bank, RIG, a preset) keep their text. Before showing a slider send its `minval`, `maxval` and `val`, and put the value into the caption (`valL.txt="VALUE 100"`, `numL.txt="TIME 350ms"`); then `vis valT,0`, `vis valS,1`. A press or a move is an edit like the steppers' (the preset is edited, its summary changes); − and + change the slider's `val` with the value. The sliders' ids are higher than the NAM tiles', so a slider left shown would lie over `namP` or `namA`: hide both sliders with the steppers.
+
+**The NAM tiles** (`screens/04-message-nam-toggle.png`). A NAM message that sets, toggles or steps a parameter shows `namP`, `namA` and `namB` in the row of the steppers, which hide: send `vis` with 0 for the nine steppers' parts (`numM`, `numT`, `numP`, `valM`, `valT`, `valP`, `chanM`, `chanT`, `chanP`; since 1.6 also `numS` and `valS`) and then 1 for the three tiles; the other way round to go back. Hidden first, shown after: the background under the tiles is the steppers', and the tiles cover their row exactly. **As it loads** the three are hidden (`vis namP,0` … in the preinitialize code) and the steppers show. The captions stay: `numL.txt="PARAMETER"`, `valL.txt="VALUE"` (SET), `"VALUE A"` (TOGGLE) or `"STEP"`, `chanL.txt="VALUE B"` (TOGGLE) or `""`.
 
 **The steppers** are minus, a value tile and plus since 1.2, each with its caption above (they were one-body steppers with room for three characters). The ids and names are the old ones.
 
@@ -466,17 +496,17 @@ Shown per type (`-` with `pco=42161` where a field is not used; − and + do not
 
 | Type | first field | second field | channel | option button | LOOPS / PICK |
 |---|---|---|---|---|---|
-| CC | CC number | value | channel | hidden | hidden |
+| CC | CC number | value, on `valS` (since 1.6) | channel | hidden | hidden |
 | PC | PC number | `-` | channel | `ALL CH` | hidden |
 | Loops | `-` | `-` | `-` | hidden | `LOOPS` |
 | Rack | rack preset `012` | its name (read-only) | `-` | `APPLY` / `TOGGLE` | `PICK` |
-| Note | note | velocity | channel | `NOTE ON` / `NOTE OFF` | hidden |
+| Note | note | velocity, on `valS` (since 1.6; a Note Off: `-` in `valT`) | channel | `NOTE ON` / `NOTE OFF` | hidden |
 | Realtime | `-` | `-` | `-` | `START` / `STOP` / `CONTINUE` | hidden |
-| Delay | time `250ms` (steps of 10) | `-` | `-` | hidden | hidden |
+| Delay | time `250ms` (steps of 10), on `numS` (since 1.6) | `-` | `-` | hidden | hidden |
 | Bank | bank `04` for Jump, else `-` | `-` | `-` | `UP` / `DOWN` / `JUMP` | hidden |
 | Preset | target `B04 A` | its name (read-only) | `-` | `ENGAGE` / `TOGGLE` | `PICK` |
 | PC scroll | low PC | high PC | channel | `UP` / `DOWN` | hidden |
-| CC scroll | CC number | step | channel | `UP` / `DOWN` | hidden |
+| CC scroll | CC number | step, on `valS` (since 1.6) | channel | `UP` / `DOWN` | hidden |
 | TAE | function `DELAY` (− and + step through the 8) | RIG `1`–`10` for RIG, else `-` | `-` | `OFF` / `ON` / `TOGGLE` (hidden for RIG) | hidden |
 | Mode | `-` | `-` | `-` | `PRESETS` / `LOOPS` / `RACK` / `VIEW 1` … / `NAMPLIFIRE` | hidden |
 | NAMplifire, LOAD | preset `012`, 1–128 (caption `PRESET`) | its name, once the pedal has said it (`NAME`) | `-` (caption `""`) | the operation: `LOAD`, `PRESET -`, `PRESET +`, `BLOCK OFF`, `BLOCK ON`, `BLOCK TGL`, `SET`, `TOGGLE`, `STEP` | `PICK` (with the link) |
@@ -554,18 +584,24 @@ The rack link channel is read-only: the rack hard-codes channel 15 (1-based), so
 
 | id | name | touch | firmware sends / meaning |
 |---|---|---|---|
-| 5, 6 | bpmM, bpmP | press and release | tempo ±1 BPM (with acceleration if held) |
-| 7 | bpmT | — | `bpmT.txt="120"` (din40) |
+| 4 | bpm | — | art only: the BPM tile (0, 52, 300 × 120) |
+| 5, 6 | bpmM, bpmP | press and release | tempo ±1 BPM (with acceleration if held). Since 1.6 the upper part of the tile, beside the number (2, 54 and 220, 54, 78 × 69; they were 89 × 116) |
+| 7 | bpmT | — | `bpmT.txt="120"` (din40; since 1.6 above the slider: 84, 71, 132 × 52) |
 | 8 | tap | press | tap tempo |
 | 10 | clock | — | `clock.txt="OFF"` / `"ON"` |
 | 11 | clockH | release | toggle MIDI clock out |
 | 13 | beat | — | `beat.txt="500 ms"`: the beat period |
+| 15 | bpmS | the slider message: `25 09 0F <event> <lo> <hi> FF FF FF` | since 1.6: the tempo on a slider across the BPM tile under the number (6, 124, 288 × 44), 30–300 BPM (design `val` 120). Always shown. A press or a move sets the tempo, as − and + do: send `bpmT.txt` and `beat.txt`. Send `bpmS.val` on every `66 09`, and with every other change of the tempo while the page shows (− and +, TAP, a preset, MIDI clock in), but not between the slider's press and its release |
+
+**The BPM tile** since 1.6 (`screens/09-tempo.png`): one body, its caption BPM and − the number + in the upper part, the slider across the lower part (− and + were the full height of the tile). The pane's stepper block is gone from the page: the tile is drawn in picture 79 (80 with − and + pressed, for the lit sheet) under the page's sheets, and `bpm`, `bpmM`, `bpmP` and `bpmT` are plain components with their ids, names and events; − and + still light while touched, by themselves. No live component overlaps another.
 
 ## Page 10 `device`
 
 | id | name | touch | firmware sends / meaning |
 |---|---|---|---|
-| 5, 6 | brightM, brightP | none | **Display only.** The display sets `dim` ±10 (10–100), saves it with `dims=dim` and shows it in `brightT`. The page fills `brightT` from `dim` when it loads |
+| 5, 6 | brightM, brightP | none | **Unused since 1.6**: 2 × 2 hotspots under `brightS`, never drawn, never touched, no code; they keep their ids and names (and so `DEVICE_BRIGHT_M`, `DEVICE_BRIGHT_P` in `nextion_ids.h`). Until 1.6 they were − and + of brightness: the display set `dim` ±10 and saved it |
+| 7 | brightT | — | **Display only.** The brightness in per cent (din32): the page fills it from `dim` when it loads, and `brightS` while it is moved. Since 1.6 at the tile's right end (178, 71, 56 × 48) |
+| 21 | brightS | none | **Display only** (since 1.6). A slider across the tile under its caption (6, 73, 168 × 44), 10–100 (design `val` 100). The page sets `brightS.val=dim` as it loads (preinitialize); a press and each move set `dim` and `brightT`, the release also saves it (`dims=dim`). It sends nothing, and the firmware sends it nothing |
 | 9, 10 | lpressM, lpressP | press and release | long-press time in ms (proposed: 300–1500, step 50) |
 | 11 | lpressT | — | `lpressT.txt="500"` |
 | 17 | dtap | — | art only: the body of the double-tap stepper, caption DOUBLE TAP MS |
@@ -576,6 +612,8 @@ The rack link channel is read-only: the rack hard-codes channel 15 (1-based), so
 | 15 | reset | release | factory reset. Ask first with `confirm`, then do what SysEx `RESET` does |
 
 The page is three rows of two since the second round: brightness and long press (as they were), double tap and FOOT PAIRS, the firmware tile and Factory reset. The firmware tile and Factory reset had a row each before (`screens/10-device.png`).
+
+**The BRIGHTNESS tile** since 1.6: its caption, the slider and the number at its right (where the art code's slider has its readout); − and + are gone, since a slider reaches ten steps of brightness alone (it now sets any per cent from 10 to 100). The pane's stepper block is gone from the page: the tile is drawn in picture 81 under the page's sheets, and `bright` and `brightT` are plain components.
 
 ## Page 11 `confirm`: question before anything destructive
 
@@ -806,28 +844,38 @@ Since 1.4 the three pages also pick for `message` and `assign`: a NAM message's 
 
 - **a block** (`amp`): `topF0.txt="PICK A BLOCK"`, the preset row hidden, the chain only of the blocks that can be switched on and off, the chosen one lit (`bk%d.picc=60`). A touch on a block, body or chevron, picks it.
 - **a parameter** (`amp`, then `ampParam`): `topF0.txt="PICK PARAMETER"`, every block, the one of the chosen parameter lit. A block opens `ampParam` (`topF1.txt="PICK 1/3"`), where a touch on a row picks its parameter; back there goes back to `amp`.
-- **a value or a step** (`ampParam`): the parameter's block, its row selected (`topF1.txt="VALUE A 1/6"`, `"STEP 1/6"`), and its value under the rows to change with the steps and, for a choice, `ampList`. Each value tried is set on the pedal. A step stays on the Teensy: `valT.txt="+5 %"`. Back goes back with what was set.
+- **a value or a step** (`ampParam`): the parameter's block, its row selected (`topF1.txt="VALUE A 1/6"`, `"STEP 1/6"`; since 1.6 on a block with tabs `pageT.txt="VALUE A\r1/6"`, whose header has no PAGE field), and its value under the rows to change with the steps and, for a choice, `ampList`. Each value tried is set on the pedal. A step stays on the Teensy: `valT.txt="+5 %"`. Back goes back with what was set. Since 1.6 no slider shows while picking a parameter or a step, and while picking a value only the picked parameter's row shows its slider (`screens/22-ampParam-pick.png`); while picking, a tab only shows its rows.
 - **a preset or a function** (`ampList`): `topF0.txt="PRESET"` (`i%d.txt="012 LEAD BOOST"`, or `"012"` without a pedal) or `"FUNCTION"` (`PRESET -`, `PRESET +`). A touch on an item picks it.
 
 ## Page 22 `ampParam`: one block's parameters
 
-Five rows at a time: each a name at the left and its value at the right (one tile of two parts, lit while it is the selected row), ▲ and ▼ for the rows before and after. Under them the selected parameter's value, large and orange, between its steps: − and + a fine step, « and » a large one, held down they repeat. A touch on the value opens the list for a parameter that is a choice (an enumeration, a cabinet, an amp model) and switches a switch. Which parameters a block has, their names, ranges, steps and units come from the schema; a block's parts that apply to one alternative only (a drive model's own controls) show while it is chosen, indented by two spaces. Pictures: 61 normal, 62 lit; the background is picture 66 (`PIC_AMPPARAM_BG`). `screens/22-ampParam-demo.png`, `screens/22-ampParam-loaded.png`.
+Five rows at a time, ▲ and ▼ for the rows before and after, the page count between them. Since 1.6 a row is the name's tile at the left, a slider in the middle and the value's tile at the right: every parameter of type Value has its slider (the two tiles were one joined row before). Under the rows the selected parameter's value, large and orange, between its steps: − and + a fine step, « and » a large one, held down they repeat. A touch on the value opens the list for a parameter that is a choice (an enumeration, a cabinet, an amp model) and switches a switch. Which parameters a block has, their names, ranges, steps and units come from the schema; a block's parts that apply to one alternative only (a drive model's own controls) show while it is chosen, indented by two spaces. A block whose parameters split by one mode has tabs in the header in the place of BLOCK and PAGE: COMMON and one per mode (since 1.6). Pictures: 61 normal, 62 lit; the background is picture 66 (`PIC_AMPPARAM_BG`); the tabs show 96–98, the row sliders 91–95.
+
+Screenshots: `screens/22-ampParam-amp.png` (the Amp on its PLEXI 50 tab, a slider row selected), `-common.png` (the Amp's COMMON tab, the mode in use in orange), `-wah.png` (four tabs), `-doubler.png` (three tabs, two blank slots, MICROPITCH in din13), `-comp.png` (a block without tabs), `-demo.png` (an enumeration row selected: its value is text, `valT` shows it), `-pick.png` (picking value A on a tabbed block: the pick in `pageT`, only the picked parameter's slider), `-loaded.png` (as it loads), `22-ampParam.png` and `-lit.png` (the design, every part shown).
 
 | id | name | what | touch | firmware sends |
 |---|---|---|---|---|
 | 1 | back | ← | release only since 1.4: the display changes no page | `page amp`; while picking a value, the page the pick is for |
 | 3 | home | `page sys1`, by itself | none | — |
-| 4 | topF0 | BLOCK (max 14) | — | `topF0.txt="COMPRESSOR"` |
-| 5 | topF1 | PAGE (max 14) | — | `topF1.txt="1/3"`; while picking, what for: `"VALUE A 1/3"` |
-| 6–20 | n0A, n0, n0H … n4A, n4, n4H | the rows' names: the art (A), the text (max 16, din20, left), the touch (H, a hotspot one pixel larger) | H: release | `n%d.txt="Threshold"`; the selected row `n%dA.picc=62` and `n%d.picc=62`, the others 61 |
-| 21–35 | v0A, v0, v0H … v4A, v4, v4H | the rows' values (max 14, din20, right), as the names | H: release | `v%d.txt="-24.5 dB"`; lit with its name |
-| 36, 37 | upB, downB | ▲, ▼ | release | the five rows before, after |
-| 38, 39 | bigM, fineM | «, − | press and release | the value a large, a fine step down (repeats while held) |
-| 40 | valT | the selected value, orange (max 16, din32) | release | `valT.txt="TubeScreamer"`; a touch opens `ampList` for a choice |
+| 4 | topF0 | BLOCK (max 14), on a block without tabs | — | `topF0.txt="COMPRESSOR"`. Hidden (`vis topF0,0`) while tabs show |
+| 5 | topF1 | PAGE (max 14), on a block without tabs | — | `topF1.txt="1/3"`; while picking, what for: `"VALUE A 1/3"`. Hidden while tabs show (then `pageT` says it) |
+| 6–20 | n0A, n0, n0H … n4A, n4, n4H | the rows' names: the art (A, 1, 52 + 34 × row, 125 × 34 since 1.6; it was 239 wide), the text (max 16, din20, left, 105 px: `Oversampling` is 102), the touch (H, a hotspot one pixel larger) | H: release | `n%d.txt="Threshold"` (the schema's short name); the selected row `n%dA.picc=62` and `n%d.picc=62`, the others 61 |
+| 21–35 | v0A, v0, v0H … v4A, v4, v4H | the rows' values (the art 286, 52 + 34 × row, 130 × 34 since 1.6; it was 184 wide), the text (max 14, din20, right, 110 px: 10 characters, `TubeScreamer` is 109), the touch | H: release | `v%d.txt="-24.5 dB"`; lit with its name |
+| 36, 37 | upB, downB | ▲, ▼ (416, 52 and 416, 166, 64 × 56 since 1.6; they were 56 × 85) | release | the five rows before, after |
+| 38, 39 | bigM, fineM | «, − | press and release | the selected row's value a large, a fine step down (repeats while held) |
+| 40 | valT | the selected value, orange (max 16, din32). Always shown | release | `valT.txt="TubeScreamer"`; a touch opens `ampList` for a choice |
 | 41, 42 | fineP, bigP | +, » | press and release | a fine, a large step up |
+| 43 | valS | **retired** (it was round 1 of 1.6's slider over `valT`): a 2 × 2 hotspot under the first row's slider, never drawn, never reporting; its name and id stay (`AMP_PARAM_VAL_S`) | none | nothing, never |
+| 44–48 | s0–s4 | the rows' sliders (128, 52 + 34 × row, 156 × 34), on the ground between the two tiles; 0–1000 by design (`val` 500) | the slider message: `25 16 <2C…30> <event> <lo> <hi> FF FF FF` | `s%d.val=0`…`1000`: a position along the parameter's travel by its taper (log when the schema says log and min > 0 and max > min, else linear; the web editor's `position` / `fromPosition`). Shown (`vis s%d,1`) while the row's parameter is a Value; hidden for a switch, an enumeration, a reference, a cabinet or model slot, and for an empty row. The selected row's slider lit, the others not (below) |
+| 49–53 | t0–t4 | the tabs, five chips across the header between ← and ⌂ (56, 130, 203, 277, 350; 74, 73, 74, 73, 74 × 48): a text (max 10, dinc24, centred) over pictures of their own | release | `t%d.txt="PLEXI 50"`, `t%d.picc=` `PIC_AMPPARAM_TABS` (dark), `PIC_AMPPARAM_TABS_LIT` (the tab shown) or `PIC_AMPPARAM_TABS_NONE` (a blank slot), `t%d.pco=63322` (cream) or `64325` (orange: the mode in use, while COMMON shows); `t%d.font` (below) |
+| 54 | pageT | between ▲ and ▼ (416, 108, 64 × 58): the page count, and on a tabbed block what is being picked; two lines of dinc24 (cream, centred, max 16: 14 characters and the line break) | none | `pageT.txt="1/2"` on a tabbed block, `""` on others (the PAGE field says it there); while picking on a tabbed block `"VALUE A\r1/2"`, `"STEP\r1/3"`, `"PICK\r1/2"` (the caption and the count on two lines: `VALUE B` is 56 px of the 64) |
 
-- **As it loads** the rows (6–35) are hidden and `valT` is empty; the firmware shows the rows that have a parameter (`vis n%dA,1`, `vis n%d,1`, `vis n%dH,1`, and the same for `v`).
-- The touches of a row come from its H parts: `65 16 08 00` … `65 16 14 00` (names), `65 16 17 00` … `65 16 23 00` (values).
+- **As it loads** the rows (6–35), the sliders (44–48) and the tabs (49–53) are hidden, `valT` and `pageT` are empty, and `topF0` / `topF1` show (`screens/22-ampParam-loaded.png`). The firmware shows the rows that have a parameter (`vis n%dA,1`, `vis n%d,1`, `vis n%dH,1`, the same for `v`, and `vis s%d,1` for a Value), and either the tabs or BLOCK and PAGE.
+- The touches of a row come from its H parts: `65 16 08 00` … `65 16 14 00` (names), `65 16 17 00` … `65 16 23 00` (values); its slider sends the slider message (under "Rules that hold on every page"), `25 16 2C …` for `s0` to `25 16 30 …` for `s4`. A press on a slider selects its row. In the editor's simulator `s1` pressed, moved and released sent `25 16 2D 01 9C 00 FF FF FF`, `25 16 2D 02 C7 01 …`, `… 02 F2 02 …`, `… 02 3D 03 …`, `25 16 2D 00 3D 03 FF FF FF` (156, 455, 754, 829).
+- **The selected row** is lit as before (`n%dA`, `n%d`, `v%dA`, `v%d` to 62), and its slider with it: a slider's pictures can be changed at run time (tried in the simulator: the slider redraws at once), so send `s%d.pic1=PIC_SLIDER_ROW_PASSED_LIT` and `s%d.pic2=PIC_SLIDER_ROW_KNOB_LIT` for the selected row's slider, and `PIC_SLIDER_ROW_PASSED`, `PIC_SLIDER_ROW_KNOB` for the others (the design's). The part passed is then orange and the knob has an orange dot; on the other rows the part passed is quiet (muted) and the knob plain cream. `s%d.pic` stays `PIC_SLIDER_ROW` (the empty track). Each assignment redraws the slider. The knob's picture is 22 px wide: its centre stands from 11 px inside the slider's left edge to 11 px inside its right edge.
+- **Tabs.** For a tabbed block: `vis topF0,0`, `vis topF1,0`, then **all five** tabs shown: COMMON and the modes with their texts, the slots beyond the modes blank (`t%d.txt=""`, `t%d.picc=PIC_AMPPARAM_TABS_NONE`, which is the header's ground: a block with 2 modes shows three chips and an empty header to their right). Hiding the unused tabs instead would bring back the BLOCK and PAGE art of the header in their place. A blank slot still reports its touch (`65 16 34 00`, `65 16 35 00`): ignore it. For a block without tabs: the tabs hidden first (`vis t%d,0`; the header's art comes back), then `topF0` and `topF1`. The design's texts are the Amp's (COMMON, NAM, PLEXI 50, SUPER 40, AC30 TB).
+- **A tab's font.** dinc24 (font 8, the design's) when the label fits: up to about 66 px of it, which every label of today's schema does (`COMMON` 61, `SUPER 40` 64, `SPRING` 51) but `MICROPITCH` (83). For such a label send `t%d.font=7` (din13: `MICROPITCH` 60 px) and `t%d.font=8` again for the next one. The widths of dinc24 are `FIT_FONTS[0]` of `nextion_fonts.h`.
+- In the simulator a touch on `t1` sent `65 16 32 00 FF FF FF` on its release and nothing on its press.
 
 ## Page 23 `ampList`: choose one
 
@@ -910,6 +958,10 @@ picks: message --loopsBtn, namP--> ampList (a preset) | amp (a block, a paramete
 The firmware also opens and closes `confirm`, sends the page of the stored footswitch mode after power-on, and may send `page main` at any time (for example after a footswitch press while a setup page is open).
 
 ## Which firmware works with this display
+
+**Sliders** (1.6, 2026-12-18; made by `tools/nextion-hmi/dev/pedal-1.6/sliders.ts`, two rounds) need the firmware of 1.6 on `message`, `tempo` and `ampParam`. On `message`, `tempo` and `device` four Slider components were appended (`message.numS` 46, `message.valS` 47, `tempo.bpmS` 15, `device.brightS` 21), the captions `numL` and `valL` hold 16 characters, the BPM tile is laid out again (− and + and the number in its upper part) and the BRIGHTNESS tile lost − and + (`brightM`, `brightP` are unused hotspots under their names). On `ampParam` (the second round) every row is a name, a slider and a value (`s0`–`s4`, 44–48, appended; the rows' tiles narrower and no longer joined), the header has tabs for a block's modes (`t0`–`t4`, 49–53), the page count moved between ▲ and ▼ (`pageT`, 54), and the first round's slider over `valT` is retired (`valS`, 43, an unused hotspot under its name). Pictures 79–98 are new; the sheets of `tempo`, `device` and `ampParam` and the background of `ampParam` (66) were drawn again at their ids. No existing page, component, picture or font id moved (`hmi ids OLD --diff NEW`); `src/nextion_ids.h` gains the names of the new components and of pictures 79–98 and nothing else changes in it. `hmi ids display/TotalControl.HMI --firmware` reports no mismatch against the firmware sources of this round as they stood when it was made (25 page ids, 588 touch ids, 166 commands). It compiles in Nextion Editor 1.68.2 with 0 errors and 0 warnings (`TotalControl.tft`, 5,566,600 bytes). In the editor's simulator, touched with a real mouse press, moves and release, each reporting slider sent the bytes above (`numS` `25 04 2E 01 0A 00 FF FF FF` … `25 04 2E 00 52 00 FF FF FF`, `valS` `25 04 2F …`, `bpmS` `25 09 0F 01 71 00 …` to `25 09 0F 00 D9 00 …`, `ampParam.s1` `25 16 2D 01 9C 00 …` to `25 16 2D 00 3D 03 …`), a tab its release (`65 16 32 00 FF FF FF`), and `brightS` set `dim` (and `brightT`) on the press and while moved, `dims` on the release, sending nothing; the slider's pictures changed at run time (`s%d.pic1`, `pic2`) redrew it at once; the simulator draws the pages as `screens/` shows them. Nothing of it has run on the pedal.
+
+With an older firmware on this display: on `message` the sliders stay hidden (the page hides them as it loads and only a firmware of 1.6 shows them), so it works as before; on `ampParam` the sliders and tabs stay hidden in the same way and the rows show text, as before, in narrower tiles (a name has 105 px of din20, a value 110; ▲ and ▼ are shorter); on `tempo` the slider shows the design's 120 BPM whatever the tempo, and its `25` messages are ignored (the receive loop of 1.5 drops a message whose first byte it doesn't know), so it does nothing, while − and +, the number and TAP work as before; on `device` the brightness slider works by itself, as − and + did. A firmware of 1.6 on an older display addresses sliders and tabs that aren't there: the display answers those commands with an error and shows nothing, so a field whose text it hides first (`vis valT,0`, then `vis valS,1`; `vis topF0,0` before the tabs) is left empty.
 
 **The Looper view's slots** (the second round of 1.5, 2026-12-17; the same script) need the firmware of that round: `perfLooper` has EDIT (`edit`, 13, appended), its strip is narrower in the state and the bar (pictures 71–78 drawn again at their ids), and picture 52 (`assign`'s background) has no LOOP and RACK any more, so that a firmware can hide them. No id moved; it compiles in Nextion Editor 1.68.2 with 0 errors and 0 warnings (`TotalControl.tft`, 5,404,740 bytes). With the first round's firmware EDIT does nothing and switches 2–4 stay empty; a firmware of this round on the first round's display has no EDIT to set the slots with, and LOOP and RACK, hidden for a Looper slot, leave their art on `assign`.
 
@@ -1169,7 +1221,9 @@ enum NEXTION_MESSAGE_IDS {
   MESSAGE_ACT_S8 = 41,
   MESSAGE_NAM_P = 43,
   MESSAGE_NAM_A = 44,
-  MESSAGE_NAM_B = 45
+  MESSAGE_NAM_B = 45,
+  MESSAGE_NUM_S = 46,
+  MESSAGE_VAL_S = 47
 };
 
 // Page loops (id 5)
@@ -1286,7 +1340,8 @@ enum NEXTION_TEMPO_IDS {
   TEMPO_CLOCK_H = 11,
   TEMPO_BEAT_A = 12,
   TEMPO_BEAT = 13,
-  TEMPO_BEAT_H = 14
+  TEMPO_BEAT_H = 14,
+  TEMPO_BPM_S = 15
 };
 
 // Page device (id 10)
@@ -1310,7 +1365,8 @@ enum NEXTION_DEVICE_IDS {
   DEVICE_DTAP = 17,
   DEVICE_DTAP_M = 18,
   DEVICE_DTAP_P = 19,
-  DEVICE_DTAP_T = 20
+  DEVICE_DTAP_T = 20,
+  DEVICE_BRIGHT_S = 21
 };
 
 // Page confirm (id 11)
@@ -1643,7 +1699,19 @@ enum NEXTION_AMP_PARAM_IDS {
   AMP_PARAM_FINE_M = 39,
   AMP_PARAM_VAL_T = 40,
   AMP_PARAM_FINE_P = 41,
-  AMP_PARAM_BIG_P = 42
+  AMP_PARAM_BIG_P = 42,
+  AMP_PARAM_VAL_S = 43,
+  AMP_PARAM_S0 = 44,
+  AMP_PARAM_S1 = 45,
+  AMP_PARAM_S2 = 46,
+  AMP_PARAM_S3 = 47,
+  AMP_PARAM_S4 = 48,
+  AMP_PARAM_T0 = 49,
+  AMP_PARAM_T1 = 50,
+  AMP_PARAM_T2 = 51,
+  AMP_PARAM_T3 = 52,
+  AMP_PARAM_T4 = 53,
+  AMP_PARAM_PAGE_T = 54
 };
 
 // Page ampList (id 23)
@@ -1778,7 +1846,27 @@ enum NEXTION_PICTURE {
   PIC_LOOPER_RED = 75,
   PIC_LOOPER_YELLOW = 76,
   PIC_LOOPER_DUB = 77,
-  PIC_LOOPER_STOP = 78
+  PIC_LOOPER_STOP = 78,
+  PIC_TEMPO_UNDER = 79,
+  PIC_TEMPO_UNDER_LIT = 80,
+  PIC_DEVICE_UNDER = 81,
+  PIC_SLIDER_KNOB = 82,
+  PIC_SLIDER_MESSAGE_NUM = 83,
+  PIC_SLIDER_MESSAGE_NUM_LIT = 84,
+  PIC_SLIDER_MESSAGE_VAL = 85,
+  PIC_SLIDER_MESSAGE_VAL_LIT = 86,
+  PIC_SLIDER_TEMPO_BPM = 87,
+  PIC_SLIDER_TEMPO_BPM_LIT = 88,
+  PIC_SLIDER_DEVICE_BRIGHT = 89,
+  PIC_SLIDER_DEVICE_BRIGHT_LIT = 90,
+  PIC_SLIDER_ROW = 91,
+  PIC_SLIDER_ROW_PASSED = 92,
+  PIC_SLIDER_ROW_PASSED_LIT = 93,
+  PIC_SLIDER_ROW_KNOB = 94,
+  PIC_SLIDER_ROW_KNOB_LIT = 95,
+  PIC_AMPPARAM_TABS = 96,
+  PIC_AMPPARAM_TABS_LIT = 97,
+  PIC_AMPPARAM_TABS_NONE = 98
 };
 ```
 

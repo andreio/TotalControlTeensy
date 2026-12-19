@@ -29,6 +29,10 @@ enum NEXTION_RETURN {
   TOUCH_EVENT = 0x65,
   PAGE_EVENT = 0x66,     // sendme: a page has loaded
   KEYBOARD_EVENT = 0x23, // the keyboard's OK: page, component, text
+  // A slider was pressed, moved or let go: page, component, event (below),
+  // its val after the event, 16 bits, low byte first. Our own message, sent
+  // by the slider's code: 0x25 is none of the display's.
+  SLIDER_EVENT = 0x25,
   INVALID_PAGE = 0x03, // the display has no such page
   FIRMWARE_ACK = 0x05,
   NEXTION_READY = 0x88,
@@ -38,6 +42,12 @@ enum NEXTION_RETURN {
 enum NEXTION_TOUCH : byte {
   TOUCH_RELEASE = 0,
   TOUCH_PRESS = 1,
+};
+
+enum NEXTION_SLIDE : byte {
+  SLIDER_RELEASE = 0,
+  SLIDER_PRESS = 1,
+  SLIDER_MOVE = 2,
 };
 
 // Text colours (RGB565)
@@ -60,6 +70,10 @@ void showModePage();
 // again, faster and faster, until the release.
 void repeatTouch();
 void processNextionRepeat();
+// The slider `id` of `page` is under the finger, from its press to its
+// release: its val is the finger's, and the firmware doesn't write it. The
+// handler of the release hears of it after the hold has ended.
+bool sliderHeld(uint8_t page, uint8_t id);
 void escapeName(const char *name, char *text);
 // Any text as display text: its first `length` characters at most, escaped
 // in the same way. `escaped` holds 2 * length + 1.

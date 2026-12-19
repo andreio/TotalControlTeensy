@@ -201,6 +201,7 @@ struct Pedal::Image {
   uint8_t *(*page)();
   void (*namLink)(int ready, int preset);
   const char *(*namSent)();
+  const char *(*namChanged)();
   const char *(*namWaiting)();
   int (*namReply)(uint8_t result, const uint8_t *data, uint8_t length);
   void (*namEvent)(uint8_t kind, uint16_t index, int16_t value);
@@ -333,6 +334,7 @@ void Pedal::boot(DisplayAtBoot displayAtBoot) {
   symbol(image->handle, "sim_page", &image->page);
   symbol(image->handle, "sim_nam_link", &image->namLink);
   symbol(image->handle, "sim_nam_sent", &image->namSent);
+  symbol(image->handle, "sim_nam_changed", &image->namChanged);
   symbol(image->handle, "sim_nam_waiting", &image->namWaiting);
   symbol(image->handle, "sim_nam_reply", &image->namReply);
   symbol(image->handle, "sim_nam_event", &image->namEvent);
@@ -686,6 +688,11 @@ void Pedal::namLink(bool ready, int16_t preset) {
 std::string Pedal::namSent() {
   needRunning(running(), "namSent");
   return image->namSent();
+}
+
+std::string Pedal::namChanged() {
+  needRunning(running(), "namChanged");
+  return image->namChanged();
 }
 
 std::string Pedal::namWaiting() {

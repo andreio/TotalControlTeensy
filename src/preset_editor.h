@@ -19,6 +19,8 @@ void onPresetTouch(uint8_t id, bool pressed);
 void onPresetText(uint8_t id, const char *text);
 void showMessagePage();
 void onMessageTouch(uint8_t id, bool pressed);
+// numS and valS: `event` is a NEXTION_SLIDE, `value` the slider's val.
+void onMessageSlider(uint8_t id, uint8_t event, uint16_t value);
 void showTypesPage();
 void onTypesTouch(uint8_t id, bool pressed);
 // The loops page is about to show the edited message's loops.

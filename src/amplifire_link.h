@@ -52,3 +52,7 @@ bool amplifireMeters(amp::Done done, void *ctx);
 // footswitches' side (namOnLinkState, namOnEvent) is told first, always.
 void amplifireListen(void (*onState)(amp::LinkState state),
                      amp::EventHandler onEvent, void *ctx);
+// A change the footswitches' own request made (a SET, a LOAD: nam_link.h),
+// for which the pedal raises no event: the listener hears of it as of an
+// event. The footswitches' side knows it already.
+void amplifireOwnChange(uint8_t kind, uint16_t index, int16_t value);

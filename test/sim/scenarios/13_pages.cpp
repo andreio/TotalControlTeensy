@@ -460,14 +460,20 @@ SCENARIO("pages: what can be hidden is shown or hidden outright after every load
   // Loops message the button.
   p.touch(PRESET_MSG0);
   p.open(MESSAGE_PAGE);
-  checkVisSaid(p, {"omni", "omniT", "loopsBtn", "loopsT"});
+  checkVisSaid(p, {"omni", "omniT", "loopsBtn", "loopsT", "numS", "valS", "numT",
+                   "valT"});
   CHECK(!p.display.visible("omni"));
   CHECK(!p.display.visible("omniT"));
   CHECK(!p.display.visible("loopsBtn"));
   CHECK(!p.display.visible("loopsT"));
   CHECK_EQ(p.display.attr("numL.txt"), "\"NUMBER\"");
   CHECK_EQ(p.display.attr("numT.txt"), "\"20\"");
-  CHECK_EQ(p.display.attr("valL.txt"), "\"VALUE\"");
+  // A CC's value is an amount: its slider, the caption carrying the value.
+  CHECK(!p.display.visible("numS"));
+  CHECK(p.display.visible("valS"));
+  CHECK(!p.display.visible("valT"));
+  CHECK_EQ(p.display.attr("valL.txt"), "\"VALUE 1\"");
+  CHECK_EQ(p.display.attr("valS.val"), "1");
   CHECK_EQ(p.display.attr("valT.txt"), "\"1\"");
   CHECK_EQ(p.display.attr("chanL.txt"), "\"CHANNEL\"");
   CHECK_EQ(p.display.attr("chanT.txt"), "\"1\"");

@@ -57,6 +57,10 @@ void sendTap() {
   } else if (nextionPage == TEMPO_PAGE) {
     NEXTION_PRINT("bpmT.txt=\"%d\"", beatsPerMinute());
     NEXTION_PRINT("beat.txt=\"%d ms\"", tapValue);
+    // The slider follows the tempo, but not the finger that moves it.
+    if (!sliderHeld(TEMPO_PAGE, TEMPO_BPM_S)) {
+      NEXTION_PRINT("bpmS.val=%d", beatsPerMinute());
+    }
   }
   updatePerfUserTempo();
 }

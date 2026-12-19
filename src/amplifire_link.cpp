@@ -68,6 +68,12 @@ static void onEvent(void *, uint8_t kind, uint16_t index, int16_t value) {
   }
 }
 
+void amplifireOwnChange(uint8_t kind, uint16_t index, int16_t value) {
+  if (listenerEvent) {
+    listenerEvent(listenerCtx, kind, index, value);
+  }
+}
+
 void setupAmplifire() {
   client.setStateHandler(onState, nullptr);
   client.setEventHandler(onEvent, nullptr);

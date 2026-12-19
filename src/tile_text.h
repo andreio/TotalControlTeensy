@@ -23,3 +23,10 @@ void sendTileText(const char *name, uint8_t tile, const char *text,
                   uint16_t width, uint16_t height, uint16_t lineHeight = 0);
 // A page has loaded: its tiles have their design fonts again.
 void forgetTileFonts();
+// Of a text's two lines (\r) the shorter in the middle of the wider, with
+// spaces in front of it, in font `fontId` of the fitted family, as
+// sendTileText puts them (16 characters at most, the break two of them).
+// The result is in `padded` (33 characters), or the text comes back as it
+// is.
+const char *centreLines(const char *text, uint8_t fontId, char *padded,
+                        size_t size);

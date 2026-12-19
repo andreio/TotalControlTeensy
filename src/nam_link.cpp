@@ -36,8 +36,13 @@ static void linkFollow(bool often) {
   }
 }
 
+// The pages listen to the link (amplifireListen): they hear of it there.
+static void linkChanged(uint8_t kind, uint16_t index, int16_t value) {
+  amplifireOwnChange(kind, index, value);
+}
+
 static const NamLink AMPLIFIRE = {linkReady, linkPreset, linkRequest,
-                                  linkFollow};
+                                  linkFollow, linkChanged};
 static const NamLink *current = &AMPLIFIRE;
 
 #else

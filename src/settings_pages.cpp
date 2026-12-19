@@ -170,11 +170,47 @@ static void updateTempoPage() {
 
 void showTempoPage() { updateTempoPage(); }
 
+// The beat, in whole milliseconds, nearest to a tempo of 30-300 BPM.
+static int beatMsOf(int bpm) {
+  bpm = constrain(bpm, 60000 / BEAT_MAX_MS, 60000 / BEAT_MIN_MS);
+  return (60000 + bpm / 2) / bpm;
+}
+
+// Above about 245 BPM a millisecond of the beat is more than a BPM: 298 BPM
+// is 201 ms, which is 299 BPM again. A step that would come back to the
+// tempo it left moves the beat by a millisecond instead, or - would stop at
+// 299 and + at 265.
 static void stepTempo(int8_t step) {
-  int bpm = constrain(beatsPerMinute() + step, 60000 / BEAT_MAX_MS,
-                      60000 / BEAT_MIN_MS);
-  setTempo((60000 + bpm / 2) / bpm);
+  int beatMs = beatMsOf(beatsPerMinute() + step);
+  if ((60000 + beatMs / 2) / beatMs == beatsPerMinute()) {
+    beatMs -= step;
+  }
+  setTempo(beatMs);
   repeatTouch();
+}
+
+// bpmS's val as its last press or move left it.
+static uint16_t bpmSliderPlace = 0;
+
+// bpmS sets the tempo as - and + do, at once, on its press and each move.
+// Where a BPM has no beat of its own (298) the tempo is the nearest one
+// (299), and the release puts the slider there: sendTap shows the tempo, the
+// slider with it once the finger has let go. The release sets the tempo
+// only when its val is not the last move's (that move got lost): a tap while
+// the finger rested on the slider stays.
+void onTempoSlider(uint8_t id, uint8_t event, uint16_t value) {
+  if (id != TEMPO_BPM_S) {
+    return;
+  }
+  if (event == SLIDER_RELEASE && value == bpmSliderPlace) {
+    sendTap();
+    return;
+  }
+  bpmSliderPlace = value;
+  int beatMs = beatMsOf(value);
+  if (beatMs != settings.beatMs || event == SLIDER_RELEASE) {
+    setTempo(beatMs);
+  }
 }
 
 void onTempoTouch(uint8_t id, bool pressed) {

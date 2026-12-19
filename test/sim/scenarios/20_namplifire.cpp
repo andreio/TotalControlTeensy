@@ -750,3 +750,91 @@ SCENARIO("nam: learn without an empty preset assigns nothing, and stops by itsel
   p.home();
   CHECK_EQ(p.display.attr("learnB.picc"), pic(PIC_PERFUSER_NAM));
 }
+
+// The pages (amp, ampParam, ampList) need the link and are not built here:
+// what they are told of the footswitches' requests is (Pedal::namChanged).
+
+static std::string namChange(const char *id, int value) {
+  return "PARAM " + std::to_string(param(id)) + " " + std::to_string(value);
+}
+
+SCENARIO("nam: what the footswitches' SETs and LOADs did is passed on to the NAMplifire's pages, once the pedal has done it") {
+  Pedal p;
+  p.storePreset(0, makePreset("LOAD", {namMsg(PRESS, OP_LOAD, nullptr, 0, 0, 12)}));
+  p.storePreset(1, makePreset("DLY ON", {namMsg(PRESS, OP_BLOCK_ON, "delay.on")}));
+  p.storePreset(2, makePreset("MIX", {namMsg(PRESS, OP_PARAM_TOGGLE, "delay.mix", 20, 45)}));
+  p.storePreset(3, makePreset("MODE -", {namMsg(PRESS, OP_PARAM_STEP, "delay.mode", 0, -1)}));
+  p.storePreset(5, makePreset("NEXT", {namMsg(PRESS, OP_PRESET_UP)}));
+  p.boot();
+  p.namLink(true, 3);
+  p.press(1);
+  CHECK_EQ(p.namSent(), "LOAD 12");
+  CHECK_EQ(p.namChanged(), "");
+  p.namReply(0);
+  CHECK_EQ(p.namChanged(), "PRESET 12");
+  p.press(2);
+  CHECK_EQ(p.namSent(), namSet("delay.on", 1));
+  CHECK_EQ(p.namChanged(), "");
+  p.namReplyValues({1});
+  CHECK_EQ(p.namChanged(), namChange("delay.on", 1));
+  // A toggle reads first: the read changes nothing, its SET does.
+  p.press(3);
+  CHECK_EQ(p.namSent(), namGet("delay.mix"));
+  p.namReplyValues({20});
+  CHECK_EQ(p.namChanged(), "");
+  CHECK_EQ(p.namSent(), namSet("delay.mix", 45));
+  p.namReplyValues({45});
+  CHECK_EQ(p.namChanged(), namChange("delay.mix", 45));
+  // The value the pedal says it has, held to the range: a step.
+  p.press(4);
+  CHECK_EQ(p.namSent(), namGet("delay.mode"));
+  p.namReplyValues({0});
+  CHECK_EQ(p.namSent(), namSet("delay.mode", 6));
+  p.namReplyValues({6});
+  CHECK_EQ(p.namChanged(), namChange("delay.mode", 6));
+  // A SET the pedal refuses changed nothing.
+  p.press(3);
+  CHECK_EQ(p.namSent(), namSet("delay.mix", 20));
+  p.namReply(afp::ST_REFUSED);
+  CHECK_EQ(p.namChanged(), "");
+  // The preset after: an empty slot passed is no load, the next one is.
+  p.press(6);
+  CHECK_EQ(p.namSent(), "LOAD 13");
+  p.namReply(afp::ST_EMPTY);
+  CHECK_EQ(p.namChanged(), "");
+  CHECK_EQ(p.namSent(), "LOAD 14");
+  p.namReply(0);
+  CHECK_EQ(p.namChanged(), "PRESET 14");
+}
+
+SCENARIO("nam: a view's preset and block slots, a momentary block too, are passed on to the NAMplifire's pages") {
+  Pedal p;
+  p.factory();
+  p.clearView(0);
+  p.storeSlot(0, 0, LINK_NAM_PRESET, 4);
+  p.storeSlot(0, 1, LINK_NAM_BLOCK, block("gate"));
+  p.storeSlot(0, 2, LINK_NAM_BLOCK, block("comp"), true);
+  p.boot();
+  enterViews(p);
+  FakeNam nam;
+  nam.values[param("comp.on")] = 0;
+  p.namLink(true, 2);
+  serve(p, nam);
+  p.namChanged();
+  p.press(1);
+  // The load, then the reads of what the new preset has.
+  CHECK_EQ(serve(p, nam).compare(0, 6, "LOAD 4"), 0);
+  CHECK_EQ(p.namChanged(), "PRESET 4");
+  p.press(2);
+  CHECK_EQ(serve(p, nam), namSet("gate.on", 1));
+  CHECK_EQ(p.namChanged(), namChange("gate.on", 1));
+  // Momentary: on while held, back off when let go.
+  p.down(3);
+  p.run(100);
+  CHECK_EQ(serve(p, nam), namSet("comp.on", 1));
+  CHECK_EQ(p.namChanged(), namChange("comp.on", 1));
+  p.up(3);
+  p.run(100);
+  CHECK_EQ(serve(p, nam), namSet("comp.on", 0));
+  CHECK_EQ(p.namChanged(), namChange("comp.on", 0));
+}

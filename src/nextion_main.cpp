@@ -17,7 +17,9 @@
 #include "amplifire_pages.h"
 #endif
 
-// Long enough for the keyboard's report: 23, page, id, 8 characters, FF FF FF.
+// Long enough for the keyboard's report: 23, page, id, 8 characters, FF FF FF
+// (12 on amp). A slider's is 9 bytes: 25, page, id, event, two of val, FF FF
+// FF; its val is below FF00, so its high byte is never an NT.
 uint8_t nextionBuffer[24] = {};
 uint8_t nextionBufferLength = 0;
 // The NTs in a row at the end of what was read: three end a message.
@@ -52,10 +54,16 @@ uint8_t repeatId = 0;
 uint8_t repeatCount = 0;
 uint32_t lastRepeat = 0;
 
+// The slider under the finger, between its press and its release (id 0, the
+// page itself, for none).
+uint8_t heldSliderPage = 0;
+uint8_t heldSliderId = 0;
+
 void processNextionTouch();
 void processNextionBuffer();
 void processNextionPage();
 void processNextionText();
+void processNextionSlider();
 
 // The display doesn't show the page it was asked for: it says so, or the
 // page never reported. A display that is there but has no such page (an
@@ -152,6 +160,9 @@ void processNextionBuffer() {
     break;
   case KEYBOARD_EVENT:
     processNextionText();
+    break;
+  case SLIDER_EVENT:
+    processNextionSlider();
     break;
   case NEXTION_DISPLAY_INIT:
     if (isStartupMessage()) {
@@ -260,11 +271,59 @@ void processNextionTouch() {
   if (!pressed || id != repeatId) {
     repeating = false;
   }
+  // The finger is on something else, or has let go: a slider's release that
+  // got lost doesn't keep its val from the firmware. (A slider should report
+  // no touch of its own; should it, its press keeps the hold.)
+  if (!pressed || pageNumber != heldSliderPage || id != heldSliderId) {
+    heldSliderId = 0;
+  }
   // A touch on another page than the firmware's is old news.
   if (pageNumber != nextionPage) {
     return;
   }
   dispatchTouch(pageNumber, id, pressed);
+}
+
+bool sliderHeld(uint8_t page, uint8_t id) {
+  return heldSliderId && heldSliderPage == page && heldSliderId == id;
+}
+
+// 25, page, id, event, the val's low and high byte. The device page's slider
+// is the display's own business (brightness) and reports nothing.
+void processNextionSlider() {
+  if (nextionBufferLength < 6) {
+    return;
+  }
+  uint8_t pageNumber = nextionBuffer[1];
+  uint8_t id = nextionBuffer[2];
+  uint8_t event = nextionBuffer[3];
+  uint16_t value = nextionBuffer[4] | nextionBuffer[5] << 8;
+  DEBUG_PRINTF("Page %d; slider: %d: event: %d: val: %d\n", pageNumber, id,
+               event, value);
+  repeating = false;
+  // The release ends the hold before its handler runs: that one writes the
+  // val the firmware settled on.
+  heldSliderId = 0;
+  if (pageNumber != nextionPage || !id) {
+    return;
+  }
+  if (event != SLIDER_RELEASE) {
+    heldSliderPage = pageNumber;
+    heldSliderId = id;
+  }
+  switch (pageNumber) {
+  case MESSAGE_PAGE:
+    onMessageSlider(id, event, value);
+    break;
+  case TEMPO_PAGE:
+    onTempoSlider(id, event, value);
+    break;
+#ifdef AMPLIFIRE_LINK
+  default:
+    onAmplifireSlider(pageNumber, id, event, value);
+    break;
+#endif
+  }
 }
 
 // Fills the page that has just loaded, unless the user is leaving unsaved
@@ -408,6 +467,7 @@ void processNextionPage() {
   shownPage = page;
   nextionPage = shownPage;
   repeating = false;
+  heldSliderId = 0;
   DEBUG_PRINTF("Page %d shown, from %d\n", shownPage, previous);
   onPageShown(shownPage, previous);
 }
@@ -449,6 +509,8 @@ void processNextionText() {
 void showPage(uint8_t page) {
   NEXTION_PRINT("page %d", page);
   nextionPage = page;
+  // A slider of the page that goes is no longer the finger's.
+  heldSliderId = 0;
   // It loads with its design fonts.
   forgetTileFonts();
   if (pagesAsked < 255) {

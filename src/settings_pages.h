@@ -13,5 +13,7 @@ void showTaePage();
 void onTaeTouch(uint8_t id, bool pressed);
 void showTempoPage();
 void onTempoTouch(uint8_t id, bool pressed);
+// bpmS: `event` is a NEXTION_SLIDE, `value` the slider's val.
+void onTempoSlider(uint8_t id, uint8_t event, uint16_t value);
 void showDevicePage();
 void onDeviceTouch(uint8_t id, bool pressed);

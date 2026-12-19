@@ -236,6 +236,15 @@ static bool linkRequest(uint8_t op, const uint8_t *args, uint8_t length,
   return link && link->request(op, args, length, tag);
 }
 
+// A SET or a LOAD of ours that the pedal has done: the NAMplifire's pages
+// show it as they show the pedal's own changes, which come as events.
+static void tellChanged(uint8_t kind, uint16_t index, int16_t value) {
+  const NamLink *link = namLink();
+  if (link && link->changed) {
+    link->changed(kind, index, value);
+  }
+}
+
 static int16_t readWord(const uint8_t *data) {
   return (int16_t)(data[0] | data[1] << 8);
 }
@@ -556,6 +565,7 @@ static void onLoaded(uint8_t preset, uint8_t step, uint8_t tries,
   if (result == 0) {
     trackedPreset = preset;
     presetChanged();
+    tellChanged(afp::EV_PRESET, 0, preset);
     return;
   }
   bool skip = result == afp::ST_EMPTY || result == afp::ST_INVALID ||
@@ -593,6 +603,7 @@ void namOnReply(uint32_t tag, uint8_t result, const uint8_t *data,
       break;
     }
     if (result == 0 && length >= 2) {
+      tellChanged(afp::EV_PARAM, a, readWord(data));
       storeValue(a, readWord(data), true);
     } else {
       forgetValue(a);
@@ -1155,6 +1166,15 @@ void namNoteChange(uint16_t index, int16_t value) {
     learnValue(index, value);
   }
   storeValue(index, value, true);
+}
+
+// As a preset the POLL shows changed (namTick): not learned.
+void namPresetLoaded(uint8_t preset) {
+  if (preset >= PRESETS) {
+    return;
+  }
+  trackedPreset = preset;
+  presetChanged();
 }
 
 // ---- the link ---------------------------------------------------------------

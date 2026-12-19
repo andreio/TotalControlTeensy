@@ -220,6 +220,10 @@ public:
   // The requests the firmware sent it since the last call, in order: "SET
   // 259 1, GETN 27 1, LOAD 5, LIST 0 4".
   std::string namSent();
+  // What the firmware passed on since the last call as changed by its own
+  // requests, once answered (for the NAMplifire's pages, which raise no
+  // event for them): "PARAM 259 1, PRESET 12".
+  std::string namChanged();
   // The requests that wait for their answer, oldest first: those the
   // firmware sent and no namReply has answered yet, whether namSent has
   // told of them or not.

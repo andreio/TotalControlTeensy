@@ -6,8 +6,11 @@
 //
 // - amp (21): is a pedal there, its firmware, the preset (load, name,
 //   store), the chain: a toggle per block (on or off) and its parameters.
-// - ampParam (22): one block's parameters, five rows at a time; the chosen
-//   one is changed in fine and large steps, or chosen from a list.
+// - ampParam (22): one block's parameters, five rows at a time; an amount
+//   has a slider in its row, a choice opens its list or switches with one
+//   touch, the selected one steps fine and large. A block whose parameters
+//   split by one mode (the Amp's engine) shows them by tabs: COMMON and one
+//   per mode.
 // - ampList (23): a list to choose from: presets to load or to store into,
 //   an enumeration's values, the cabinets and amp models stored in the pedal.
 // The three also pick for other pages (below): a NAM message's preset,
@@ -30,6 +33,9 @@ void processAmplifirePages();
 // are ignored.
 void onAmplifirePageShown(uint8_t page, uint8_t previous);
 void onAmplifireTouch(uint8_t page, uint8_t id, bool pressed);
+// A slider of one of its pages (ampParam's valS): `event` is a
+// NEXTION_SLIDE, `value` the slider's val.
+void onAmplifireSlider(uint8_t page, uint8_t id, uint8_t event, uint16_t value);
 // The keyboard's OK on one of its pages: the text is read from the report
 // itself, which holds up to 12 characters here (the 8 of PresetName would
 // cut a preset's name).
